@@ -98,6 +98,7 @@ function json(data, init = {}) {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": init.cache || "no-store",
+      ...(init.cors ? { "access-control-allow-origin": "*" } : {}),
     },
   });
 }
@@ -398,6 +399,20 @@ async function readQueryLogs(env, keyNames) {
   }
   rows.sort((a, b) => (b.at || 0) - (a.at || 0));
   return rows.slice(0, QUERY_LOG_LIMIT);
+}
+
+async function nameHitCounts(env) {
+  if (!env.LINKS) return {};
+  const counts = {};
+  const rows = await readQueryLogs(env);
+  for (const row of rows) {
+    for (const raw of row.names || []) {
+      const name = String(raw || "").replace(/\s+/g, "").trim();
+      if (!name) continue;
+      counts[name] = (counts[name] || 0) + 1;
+    }
+  }
+  return counts;
 }
 
 async function adminKvIndex(env) {
@@ -1422,6 +1437,14 @@ export default {
       const token = await loadShort(env, shortGet[1]);
       if (!token) return json({ error: "not found" }, { status: 404 });
       return json({ s: token });
+    }
+
+    if (path === "/api/name-hits" && request.method === "GET") {
+      try {
+        return json({ counts: await nameHitCounts(env) }, { cache: "public, max-age=300", cors: true });
+      } catch (err) {
+        return json({ error: String(err) }, { status: 502 });
+      }
     }
 
     if (path === "/api/meta") {

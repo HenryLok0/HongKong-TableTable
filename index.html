@@ -124,7 +124,8 @@
           </select>
         </label>
         <label>姓名
-          <input id="rank-name" type="search" placeholder="搜尋姓名" autocomplete="off" />
+          <input id="rank-name" type="search" placeholder="搜尋姓名" autocomplete="off" aria-autocomplete="list" aria-controls="rank-suggest" aria-expanded="false" />
+          <div id="rank-suggest" class="name-suggest hidden" role="listbox" aria-label="姓名建議" hidden></div>
         </label>
       </div>
       <p id="rank-status" class="hint"></p>
@@ -234,4 +235,4 @@
     <input type="hidden" name="error" value="" />
   </form>
 
-    <script src="assets/app.js?v=20261202u"></script>
+    <script src="assets/app.js?v=20261202w"></script>

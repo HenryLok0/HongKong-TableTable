@@ -3248,6 +3248,7 @@ async function bootLocal(shared) {
 
 async function boot() {
   bootSettings();
+  loadSuggestCounts();
   const shared = await readSharedNames();
   if (shared.length) {
     document.getElementById("names").value = shared.join("\n");
@@ -3280,6 +3281,7 @@ const SUGGEST_SKIP = new Set([
 ]);
 let suggestIndex = [];
 let suggestHktta = new Set();
+let suggestCounts = new Map();
 let suggestHits = [];
 let suggestPick = 0;
 let suggestRange = { start: 0, end: 0 };
@@ -3316,6 +3318,29 @@ function buildSuggestIndex() {
   suggestIndex = [...bag];
 }
 
+async function loadSuggestCounts() {
+  const urls = [apiUrl("api/name-hits")];
+  if (!/hktt\.henrylok\.me$/i.test(location.hostname)) urls.push("https://hktt.henrylok.me/api/name-hits");
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const next = new Map();
+      for (const [name, count] of Object.entries(data.counts || {})) {
+        const key = normalizeName(name);
+        const n = Number(count);
+        if (!key || !n) continue;
+        next.set(key, (next.get(key) || 0) + n);
+      }
+      suggestCounts = next;
+      return;
+    } catch {
+      // Try the next log source.
+    }
+  }
+}
+
 function suggestFor(line) {
   const prefix = normalizeName(line);
   if ([...prefix].length < 1 || !suggestIndex.length) return [];
@@ -3324,6 +3349,8 @@ function suggestFor(line) {
     if (name.startsWith(prefix) && name !== prefix) hits.push(name);
   }
   hits.sort((a, b) => {
+    const count = (suggestCounts.get(b) || 0) - (suggestCounts.get(a) || 0);
+    if (count) return count;
     if (a.length !== b.length) return a.length - b.length;
     const rank = (suggestHktta.has(a) ? 0 : 1) - (suggestHktta.has(b) ? 0 : 1);
     if (rank) return rank;
@@ -3602,6 +3629,9 @@ function filteredRankRows() {
     return a.entry.name.localeCompare(b.entry.name, "zh-HK");
   });
   const matched = needle ? rows.filter((item) => item.entry.key.includes(needle)) : rows;
+  if (needle) {
+    matched.sort((a, b) => (suggestCounts.get(b.entry.key) || 0) - (suggestCounts.get(a.entry.key) || 0));
+  }
   if (needle || matched.length <= 100) return { rows: matched, limited: false };
   return { rows: matched.slice(0, 100), limited: true };
 }
@@ -3819,6 +3849,95 @@ function resetRankPage() {
   renderRankBoard();
 }
 
+function bindRankSuggest() {
+  const box = document.getElementById("rank-name");
+  const menu = document.getElementById("rank-suggest");
+  if (!box || !menu || box.dataset.suggestBound) return;
+  box.dataset.suggestBound = "1";
+  let hits = [];
+  let pick = 0;
+  let composing = false;
+  const close = () => {
+    hits = [];
+    menu.innerHTML = "";
+    menu.hidden = true;
+    menu.classList.add("hidden");
+    box.setAttribute("aria-expanded", "false");
+  };
+  const paint = () => {
+    [...menu.querySelectorAll("button")].forEach((btn, i) => {
+      btn.setAttribute("aria-selected", i === pick ? "true" : "false");
+    });
+  };
+  const open = () => {
+    if (composing) return;
+    const prefix = normalizeName(box.value.trim());
+    hits = suggestFor(box.value.trim());
+    if (!hits.length) {
+      close();
+      return;
+    }
+    pick = 0;
+    const prefixChars = [...prefix].length;
+    menu.innerHTML = hits.map((name, i) => {
+      const chars = [...name];
+      const head = escapeHtml(chars.slice(0, prefixChars).join(""));
+      const tail = escapeHtml(chars.slice(prefixChars).join(""));
+      return `<button type="button" role="option" data-i="${i}" aria-selected="${i === 0 ? "true" : "false"}"><b>${head}</b>${tail}</button>`;
+    }).join("");
+    menu.hidden = false;
+    menu.classList.remove("hidden");
+    box.setAttribute("aria-expanded", "true");
+  };
+  const choose = (name) => {
+    if (!name) return;
+    box.value = name;
+    close();
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.focus();
+  };
+  box.addEventListener("compositionstart", () => {
+    composing = true;
+    close();
+  });
+  box.addEventListener("compositionend", () => {
+    composing = false;
+    open();
+  });
+  box.addEventListener("input", open);
+  box.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const showing = !menu.hidden && hits.length;
+    if (event.key === "Escape") {
+      if (showing) {
+        event.preventDefault();
+        close();
+      }
+      return;
+    }
+    if (!showing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      pick = (pick + step + hits.length) % hits.length;
+      paint();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(hits[pick]);
+    }
+  });
+  menu.addEventListener("mousedown", (event) => {
+    const btn = event.target.closest("button");
+    if (!btn) return;
+    event.preventDefault();
+    choose(hits[Number(btn.dataset.i)]);
+  });
+  document.addEventListener("mousedown", (event) => {
+    if (event.target === box || menu.contains(event.target)) return;
+    close();
+  });
+}
+
 function bindRankBoard() {
   document.getElementById("tab-search")?.addEventListener("click", () => showView("search"));
   document.getElementById("tab-rank")?.addEventListener("click", () => showView("rank"));
@@ -3855,6 +3974,7 @@ function bindRankBoard() {
 
 function bindUi() {
   bindNameSuggest();
+  bindRankSuggest();
   bindRankBoard();
   document.getElementById("search-btn").addEventListener("click", runSearch);
   document.getElementById("edit-names-btn")?.addEventListener("click", () => setNamesEditorOpen(true, true));
