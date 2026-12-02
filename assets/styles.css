@@ -327,6 +327,7 @@ textarea {
 
 .rank-table-wrap {
   margin-top: 4px;
+  max-height: min(70dvh, 760px);
   overflow: auto;
 }
 
@@ -351,8 +352,24 @@ textarea {
 
 .rank-table th:nth-child(2),
 .rank-table td:nth-child(2) {
-  max-width: 6.5em;
-  white-space: normal;
+  max-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rank-table tbody tr {
+  height: 40px;
+}
+
+.rank-table tbody tr.rank-pad {
+  height: auto;
+}
+
+.rank-table .rank-pad td {
+  height: 0;
+  padding: 0;
+  border: 0;
+  line-height: 0;
 }
 
 .rank-table th {
@@ -365,8 +382,11 @@ textarea {
   font-weight: 700;
 }
 
-.rank-table td.rank-org {
-  white-space: normal;
+.rank-table td.rank-org,
+.rank-table td.rank-extra {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .rank-table button.rank-name {
@@ -375,8 +395,11 @@ textarea {
   font-weight: 700;
   padding: 0;
   min-height: 0;
+  max-width: 8em;
   border-radius: 0;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rank-dialog {

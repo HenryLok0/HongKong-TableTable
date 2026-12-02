@@ -3228,6 +3228,7 @@ async function bootLocal(shared) {
     if (!(await loadNameStats())) buildNameStats();
     buildSuggestIndex();
     renderDataMeta();
+    if (!document.getElementById("rank-board")?.hidden) renderRankBoard();
     if (rankDetailName) renderRankDetail(rankDetailName);
     if (lastResults.length) {
       lastResults = lastResults.map((item) => ({
@@ -3472,13 +3473,107 @@ const RANK_DIVISION = {
   "hktta-d": "丁組",
   "hktta-e": "戊組",
 };
+const RANK_ROW_H = 40;
 let rankDetailName = "";
 let rankNameTimer = 0;
+let rankBuildTimer = 0;
+let rankPeople = null;
+let rankPeopleStamp = "";
+let rankShownRows = [];
+let rankWindowKey = "";
+let rankPainting = false;
 
 function rankPoints(player, row) {
   if (typeof row?.points === "number") return row.points;
   if (typeof player.points === "number") return player.points;
   return null;
+}
+
+// Prospectus lines, clubs, and schools are stored under the same name keys as players.
+const RANK_NOT_NAME = /歲|組別|冠軍|亞軍|季軍|殿軍|單打|雙打|混合|男子|女子|不限|時至|晚上|或以上|或以下|次數|比賽|學校|中心|教練|分區|姓名|球會|機構|乒乓|總會|康文|選手|球員|隊伍|備註|合計|局數|場數|輪空|種子|主辦|報名|上午|下午|時間|電話|章程|賽程|賽事|項目|年齡|性別|公開|青少年|參加|成績|編號|日期|地點|棄權|表格|規則|地址|填寫|分別|以下|以上|個人|注意|決賽|初賽|複賽|混雙|團體|中文|英文|附件|不適用|取消|香港|中國|代表|其他|日及|由各|文件|資料|活動|報到|抽籤|繳費|聲明|候補|先進|成年|申請|兒童|學生|公眾|系統|用戶|名額|羽毛球|網球|獎項|獎盃|希望之星|明日之星|小組|優勝|體育|大學|書院|小學|中學|幼稚園|會所|的|及|或|須|並|事務|分齡|賽會|聯會|運動會|全運|居住|人士/;
+
+function rankPersonName(name) {
+  const text = String(name || "").replace(/^\*\s*/, "").replace(/\s+/g, "");
+  if (!text || RANK_NOT_NAME.test(text)) return "";
+  if (text.endsWith("區") || (text.includes("區") && !text.startsWith("區"))) return "";
+  if (/[署館街樓]$/.test(text)) return "";
+  const chars = [...text];
+  if (chars.length < 2) return "";
+  const han = chars.every((ch) => {
+    const cp = ch.codePointAt(0);
+    return (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x3ffff);
+  });
+  if (han) return chars.length <= 5 ? text : "";
+  return /^[A-Za-z][A-Za-z.'-]{1,40}$/.test(text) ? text : "";
+}
+
+function rankPerson(name) {
+  const text = String(name || "").trim();
+  if (!rankPersonName(text)) return null;
+  const key = normalizeName(text);
+  if (!key) return null;
+  return { key, name: text };
+}
+
+function lcsdHasPlayerRecord(recs) {
+  return (recs || []).some((rec) => rec && rec.kind && rec.kind !== "prospectus");
+}
+
+function rankDirectory() {
+  const stamp = [
+    snapshot?.players?.length || 0,
+    Object.keys(lcsdIndex.players || {}).length,
+    Object.keys(badgeIndex.players || {}).length,
+    Object.keys(hkttaHistory.players || {}).length,
+    Object.keys(compIndex.players || {}).length,
+  ].join(":");
+  if (rankPeople && rankPeopleStamp === stamp) return rankPeople;
+  const byKey = new Map();
+  const ensure = (name) => {
+    const made = rankPerson(name);
+    if (!made) return null;
+    let entry = byKey.get(made.key);
+    if (!entry) {
+      entry = { key: made.key, name: made.name, player: null, gender: "" };
+      byKey.set(made.key, entry);
+    }
+    return entry;
+  };
+  for (const player of snapshot.players || []) {
+    const entry = ensure(player.name);
+    if (!entry) continue;
+    const next = overall(player)?.rank;
+    const prev = entry.player ? overall(entry.player)?.rank : null;
+    if (!entry.player || (typeof next === "number" && (typeof prev !== "number" || next < prev))) {
+      entry.player = player;
+      entry.name = player.name;
+    }
+    if (player.gender === "M" || player.gender === "F") entry.gender = player.gender;
+  }
+  for (const [name, recs] of Object.entries(lcsdIndex.players || {})) {
+    if (!lcsdHasPlayerRecord(recs)) continue;
+    const entry = ensure(name);
+    if (!entry || entry.gender) continue;
+    for (const rec of recs || []) {
+      const group = String(rec.group || "");
+      const event = String(rec.event || "");
+      if (group.startsWith("F") || event.includes("女子")) entry.gender = "F";
+      else if (group.startsWith("M") || event.includes("男子")) entry.gender = "M";
+      if (entry.gender) break;
+    }
+  }
+  for (const [name, raw] of Object.entries(hkttaHistory.players || {})) {
+    const entry = ensure(name);
+    if (!entry || entry.gender) continue;
+    const first = Array.isArray(raw) ? raw[0] : null;
+    const gender = Array.isArray(first) ? first[1] : first?.gender;
+    if (gender === "M" || gender === "F") entry.gender = gender;
+  }
+  for (const name of Object.keys(badgeIndex.players || {})) ensure(name);
+  for (const name of Object.keys(compIndex.players || {})) ensure(name);
+  rankPeople = [...byKey.values()];
+  rankPeopleStamp = stamp;
+  return rankPeople;
 }
 
 function filteredRankRows() {
@@ -3487,21 +3582,28 @@ function filteredRankRows() {
   const division = document.getElementById("rank-division")?.value || "";
   const needle = normalizeName(document.getElementById("rank-name")?.value || "");
   const rows = [];
-  for (const player of snapshot.players || []) {
-    const row = player.rankings?.[group];
-    if (!row || typeof row.rank !== "number") continue;
-    if (gender && player.gender !== gender) continue;
-    if (division && hkttaDivision(player) !== division) continue;
-    if (needle && !normalizeName(player.name).includes(needle)) continue;
-    rows.push({ player, row });
+  for (const entry of rankDirectory()) {
+    const player = entry.player;
+    const ranking = player?.rankings?.[group];
+    const row = ranking && typeof ranking.rank === "number" ? ranking : null;
+    if (gender && entry.gender !== gender) continue;
+    if (division && (!player || hkttaDivision(player) !== division)) continue;
+    rows.push({ entry, row });
   }
   rows.sort((a, b) => {
-    if (a.row.rank !== b.row.rank) return a.row.rank - b.row.rank;
+    const ar = a.row?.rank;
+    const br = b.row?.rank;
+    const aRanked = typeof ar === "number";
+    const bRanked = typeof br === "number";
+    if (aRanked !== bRanked) return aRanked ? -1 : 1;
+    if (aRanked && ar !== br) return ar - br;
     // Men and women each restart at 1, so an unfiltered list keeps the two number-1s together.
-    if (!gender && a.player.gender !== b.player.gender) return a.player.gender === "M" ? -1 : 1;
-    return a.player.name.localeCompare(b.player.name, "zh-HK");
+    if (aRanked && !gender && a.entry.gender !== b.entry.gender) return a.entry.gender === "M" ? -1 : 1;
+    return a.entry.name.localeCompare(b.entry.name, "zh-HK");
   });
-  return rows;
+  const matched = needle ? rows.filter((item) => item.entry.key.includes(needle)) : rows;
+  if (needle || matched.length <= 100) return { rows: matched, limited: false };
+  return { rows: matched.slice(0, 100), limited: true };
 }
 
 function closeRankDialog() {
@@ -3535,35 +3637,140 @@ function renderRankDetail(name) {
   if (!dialog.open) dialog.showModal();
 }
 
+function rankMoveText(row) {
+  if (!row || typeof row.rank !== "number") return "";
+  if (typeof row.prev !== "number") return "新上榜";
+  const diff = row.prev - row.rank;
+  if (diff > 0) return `↑${diff}`;
+  if (diff < 0) return `↓${Math.abs(diff)}`;
+  return "持平";
+}
+
+function rankPastNumber(name, group) {
+  const rows = findHkttaPast(name).filter((row) => typeof row.rank === "number");
+  const sameGroup = rows.filter((row) => row.group === group);
+  const pool = sameGroup.length ? sameGroup : rows.filter((row) => row.group === "ALL");
+  if (!pool.length) return null;
+  pool.sort((a, b) => String(b.period).localeCompare(String(a.period)));
+  return pool[0].rank;
+}
+
+function rankListText(item, genderFilter) {
+  const entry = item.entry;
+  const genderMark = entry.gender === "F" ? "女" : entry.gender === "M" ? "男" : "";
+  const prefix = genderFilter ? "" : genderMark;
+  if (item.row && typeof item.row.rank === "number") {
+    return prefix ? `${prefix} ${item.row.rank}` : String(item.row.rank);
+  }
+  const group = document.getElementById("rank-group")?.value || "ALL";
+  const past = rankPastNumber(entry.name, group);
+  if (typeof past === "number") {
+    const text = `過往第 ${past}`;
+    return prefix ? `${prefix} ${text}` : text;
+  }
+  return "未上榜";
+}
+
+function rankBadgeText(name) {
+  const best = bestBadge(findBadges(name));
+  if (!best) return "";
+  const label = badgeDisplayName(best);
+  if (!label) return "";
+  return best.passed ? label : `報考${label}`;
+}
+
+function rankLcsdText(name) {
+  const records = visibleLcsdRecords(findLcsd(name));
+  if (!records.length) return "";
+  const latest = latestLcsdResult(records);
+  if (latest) {
+    return [latest.district, latest.year, lcsdPlaceLabel(latest.place)].filter(Boolean).join(" ");
+  }
+  const year = String(records[0].year || "");
+  const districts = [];
+  for (const rec of records) {
+    if (String(rec.year || "") !== year) continue;
+    const district = rec.district || "";
+    if (district && !districts.includes(district)) districts.push(district);
+  }
+  return [districts.join("、"), year].filter(Boolean).join(" ");
+}
+
+function rankRowHtml(item, genderFilter) {
+  const entry = item.entry;
+  const row = item.row;
+  const player = entry.player;
+  const points = row ? rankPoints(player, row) : null;
+  const division = player ? (RANK_DIVISION[hkttaDivision(player)] || "") : "";
+  const rankText = rankListText(item, genderFilter);
+  return `<tr>
+    <td>${escapeHtml(rankText)}</td>
+    <td><button type="button" class="rank-name" data-rank-name="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</button></td>
+    <td>${points == null ? "" : points}</td>
+    <td>${escapeHtml(division)}</td>
+    <td class="rank-org">${escapeHtml(player?.coach || "")}</td>
+    <td class="rank-org">${escapeHtml(player?.club || "")}</td>
+    <td class="rank-org">${escapeHtml(player?.school || "")}</td>
+    <td class="${rankMoveClass(row?.rank, row?.prev)}">${escapeHtml(rankMoveText(row))}</td>
+    <td class="rank-extra">${escapeHtml(rankLcsdText(entry.name))}</td>
+    <td class="rank-extra">${escapeHtml(rankBadgeText(entry.name))}</td>
+  </tr>`;
+}
+
+function paintRankWindow() {
+  if (rankPainting) return;
+  const body = document.getElementById("rank-rows");
+  const wrap = document.querySelector(".rank-table-wrap");
+  if (!body || !wrap) return;
+  const total = rankShownRows.length;
+  if (!total) {
+    rankWindowKey = "";
+    body.innerHTML = `<tr><td colspan="10">冇符合的球員。</td></tr>`;
+    return;
+  }
+  const view = wrap.clientHeight || 640;
+  const start = Math.max(0, Math.floor(wrap.scrollTop / RANK_ROW_H) - 8);
+  const end = Math.min(total, Math.ceil((wrap.scrollTop + view) / RANK_ROW_H) + 8);
+  const key = `${start}:${end}:${total}`;
+  if (key === rankWindowKey) return;
+  rankWindowKey = key;
+  const genderFilter = document.getElementById("rank-gender")?.value || "";
+  const html = [];
+  const top = start * RANK_ROW_H;
+  const bottom = (total - end) * RANK_ROW_H;
+  if (top) html.push(`<tr class="rank-pad"><td colspan="10"><div style="height:${top}px"></div></td></tr>`);
+  for (let i = start; i < end; i += 1) html.push(rankRowHtml(rankShownRows[i], genderFilter));
+  if (bottom) html.push(`<tr class="rank-pad"><td colspan="10"><div style="height:${bottom}px"></div></td></tr>`);
+  const saved = wrap.scrollTop;
+  rankPainting = true;
+  body.innerHTML = html.join("");
+  if (wrap.scrollTop !== saved) wrap.scrollTop = saved;
+  rankPainting = false;
+}
+
 function renderRankBoard() {
   const status = document.getElementById("rank-status");
   const body = document.getElementById("rank-rows");
   if (!status || !body) return;
-  if (!snapshot.players?.length) {
-    status.textContent = "全部排名要用成份今期榜。本地預覽載入完成後就會列出。";
+  if (!(snapshot.players || []).length && !Object.keys(lcsdIndex.players || {}).length) {
+    status.textContent = "全部名單載入緊。";
     body.innerHTML = "";
     return;
   }
-  const group = document.getElementById("rank-group")?.value || "ALL";
-  const genderFilter = document.getElementById("rank-gender")?.value || "";
-  const groupLabel = group === "ALL" ? "全港" : group;
-  const rows = filteredRankRows();
-  status.textContent = `${periodLabel() || "今期"} · ${groupLabel} · ${rows.length} 人`;
-  body.innerHTML = rows.map(({ player, row }) => {
-    const points = rankPoints(player, row);
-    const division = RANK_DIVISION[hkttaDivision(player)] || "";
-    const genderMark = player.gender === "F" ? "女" : "男";
-    const rankText = genderFilter ? String(row.rank) : `${genderMark} ${row.rank}`;
-    return `<tr>
-      <td>${escapeHtml(rankText)}</td>
-      <td><button type="button" class="rank-name" data-rank-name="${escapeHtml(player.name)}">${escapeHtml(player.name)}</button></td>
-      <td>${points == null ? "" : points}</td>
-      <td>${escapeHtml(division)}</td>
-      <td class="rank-org">${escapeHtml(player.coach || "")}</td>
-      <td class="rank-org">${escapeHtml(player.club || "")}</td>
-      <td class="rank-org">${escapeHtml(player.school || "")}</td>
-    </tr>`;
-  }).join("") || `<tr><td colspan="7">冇符合的球員。</td></tr>`;
+  status.textContent = "整理緊名單…";
+  clearTimeout(rankBuildTimer);
+  rankBuildTimer = setTimeout(() => {
+    const group = document.getElementById("rank-group")?.value || "ALL";
+    const groupLabel = group === "ALL" ? "全港" : group;
+    const filtered = filteredRankRows();
+    rankShownRows = filtered.rows;
+    const countLabel = filtered.limited ? "頭 100 人" : `共 ${rankShownRows.length} 人`;
+    status.textContent = `${groupLabel}名次 · ${countLabel}`;
+    const wrap = document.querySelector(".rank-table-wrap");
+    if (wrap) wrap.scrollTop = 0;
+    rankWindowKey = "";
+    paintRankWindow();
+  }, 0);
 }
 
 function showView(view) {
@@ -3607,6 +3814,9 @@ function bindRankBoard() {
     clearTimeout(rankNameTimer);
     rankNameTimer = setTimeout(resetRankPage, 150);
   });
+  document.querySelector(".rank-table-wrap")?.addEventListener("scroll", () => {
+    paintRankWindow();
+  }, { passive: true });
   document.getElementById("rank-rows")?.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-rank-name]");
     if (!btn) return;
