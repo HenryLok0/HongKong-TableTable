@@ -2897,6 +2897,7 @@ function setNamesEditorOpen(open, focus = false) {
   compact.classList.toggle("hidden", open);
   searchBtn.classList.toggle("hidden", !open);
   document.getElementById("names-count").textContent = String(names.length);
+  if (!open) closeSuggest();
   if (open && focus) document.getElementById("names").focus();
 }
 
@@ -3225,6 +3226,7 @@ async function bootLocal(shared) {
     if (compRes.ok) compIndex = await compRes.json();
     indexLcsdDocCodes();
     if (!(await loadNameStats())) buildNameStats();
+    buildSuggestIndex();
     renderDataMeta();
     if (lastResults.length) {
       lastResults = lastResults.map((item) => ({
@@ -3270,7 +3272,200 @@ async function boot() {
   await bootLocal(shared);
 }
 
+const SUGGEST_SKIP = new Set([
+  "冠軍", "亞軍", "季軍", "殿軍", "單打", "雙打", "混合", "男子", "女子",
+  "不限", "歲或以上", "歲或以下", "時至晚上",
+]);
+let suggestIndex = [];
+let suggestHktta = new Set();
+let suggestHits = [];
+let suggestPick = 0;
+let suggestRange = { start: 0, end: 0 };
+let suggestComposing = false;
+let suggestSkipPaste = false;
+
+function cleanSuggestName(name) {
+  const text = String(name || "").replace(/^\*\s*/, "").replace(/\s+/g, "");
+  const chars = [...text];
+  if (chars.length < 2 || chars.length > 5 || SUGGEST_SKIP.has(text)) return "";
+  const han = chars.every((ch) => {
+    const cp = ch.codePointAt(0);
+    return (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x3ffff);
+  });
+  return han ? text : "";
+}
+
+function addSuggestName(bag, hktta, name, onHktta) {
+  const text = cleanSuggestName(name);
+  if (!text || bag.has(text)) return;
+  bag.add(text);
+  if (onHktta) hktta.add(text);
+}
+
+function buildSuggestIndex() {
+  const bag = new Set();
+  const hktta = new Set();
+  for (const player of snapshot.players || []) addSuggestName(bag, hktta, player.name, true);
+  for (const name of Object.keys(hkttaHistory.players || {})) addSuggestName(bag, hktta, name, true);
+  for (const name of Object.keys(lcsdIndex.players || {})) addSuggestName(bag, hktta, name, false);
+  for (const name of Object.keys(badgeIndex.players || {})) addSuggestName(bag, hktta, name, false);
+  for (const name of Object.keys(compIndex.players || {})) addSuggestName(bag, hktta, name, false);
+  suggestHktta = hktta;
+  suggestIndex = [...bag];
+}
+
+function suggestFor(line) {
+  const prefix = normalizeName(line);
+  if ([...prefix].length < 1 || !suggestIndex.length) return [];
+  const hits = [];
+  for (const name of suggestIndex) {
+    if (name.startsWith(prefix) && name !== prefix) hits.push(name);
+  }
+  hits.sort((a, b) => {
+    if (a.length !== b.length) return a.length - b.length;
+    const rank = (suggestHktta.has(a) ? 0 : 1) - (suggestHktta.has(b) ? 0 : 1);
+    if (rank) return rank;
+    return a.localeCompare(b, "zh-HK");
+  });
+  return hits.slice(0, 8);
+}
+
+function closeSuggest() {
+  const menu = document.getElementById("name-suggest");
+  const box = document.getElementById("names");
+  suggestHits = [];
+  if (!menu) return;
+  menu.innerHTML = "";
+  menu.hidden = true;
+  menu.classList.add("hidden");
+  if (box) box.setAttribute("aria-expanded", "false");
+}
+
+function paintSuggestPick() {
+  const menu = document.getElementById("name-suggest");
+  if (!menu) return;
+  [...menu.querySelectorAll("button")].forEach((btn, i) => {
+    const on = i === suggestPick;
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+function lineAt(text, pos) {
+  const start = text.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+  let end = text.indexOf("\n", pos);
+  if (end < 0) end = text.length;
+  return { start, end };
+}
+
+function refreshSuggest() {
+  const box = document.getElementById("names");
+  if (!box || suggestComposing) return;
+  const text = box.value;
+  const left = lineAt(text, box.selectionStart);
+  const right = lineAt(text, box.selectionEnd);
+  if (left.start !== right.start) {
+    closeSuggest();
+    return;
+  }
+  const hits = suggestFor(text.slice(left.start, left.end).trim());
+  if (!hits.length) {
+    closeSuggest();
+    return;
+  }
+  suggestHits = hits;
+  suggestPick = 0;
+  suggestRange = left;
+  const prefix = normalizeName(text.slice(left.start, left.end).trim());
+  const prefixChars = [...prefix].length;
+  const menu = document.getElementById("name-suggest");
+  menu.innerHTML = hits.map((name, i) => {
+    const chars = [...name];
+    const head = escapeHtml(chars.slice(0, prefixChars).join(""));
+    const tail = escapeHtml(chars.slice(prefixChars).join(""));
+    return `<button type="button" role="option" data-i="${i}" aria-selected="${i === 0 ? "true" : "false"}"><b>${head}</b>${tail}</button>`;
+  }).join("");
+  menu.hidden = false;
+  menu.classList.remove("hidden");
+  box.setAttribute("aria-expanded", "true");
+}
+
+function applySuggest(name) {
+  const box = document.getElementById("names");
+  if (!box || !name) return;
+  const text = box.value;
+  const next = `${text.slice(0, suggestRange.start)}${name}${text.slice(suggestRange.end)}`;
+  const caret = suggestRange.start + name.length;
+  box.value = next;
+  box.setSelectionRange(caret, caret);
+  closeSuggest();
+  box.focus();
+}
+
+function bindNameSuggest() {
+  const box = document.getElementById("names");
+  const menu = document.getElementById("name-suggest");
+  if (!box || !menu || box.dataset.suggestBound) return;
+  box.dataset.suggestBound = "1";
+  box.addEventListener("compositionstart", () => {
+    suggestComposing = true;
+    closeSuggest();
+  });
+  box.addEventListener("compositionend", () => {
+    suggestComposing = false;
+    refreshSuggest();
+  });
+  box.addEventListener("paste", (event) => {
+    const text = event.clipboardData?.getData("text") || "";
+    if (/[\r\n]/.test(text)) suggestSkipPaste = true;
+  });
+  box.addEventListener("input", () => {
+    if (suggestSkipPaste) {
+      suggestSkipPaste = false;
+      closeSuggest();
+      return;
+    }
+    refreshSuggest();
+  });
+  box.addEventListener("keyup", (event) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (menu.hidden) refreshSuggest();
+    }
+  });
+  box.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const open = !menu.hidden && suggestHits.length;
+    if (event.key === "Escape") {
+      if (open) {
+        event.preventDefault();
+        closeSuggest();
+      }
+      return;
+    }
+    if (!open) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      suggestPick = (suggestPick + step + suggestHits.length) % suggestHits.length;
+      paintSuggestPick();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      applySuggest(suggestHits[suggestPick]);
+    }
+  });
+  menu.addEventListener("mousedown", (event) => {
+    const btn = event.target.closest("button");
+    if (!btn) return;
+    event.preventDefault();
+    applySuggest(suggestHits[Number(btn.dataset.i)]);
+  });
+  document.addEventListener("mousedown", (event) => {
+    if (event.target === box || menu.contains(event.target)) return;
+    closeSuggest();
+  });
+}
+
 function bindUi() {
+  bindNameSuggest();
   document.getElementById("search-btn").addEventListener("click", runSearch);
   document.getElementById("edit-names-btn")?.addEventListener("click", () => setNamesEditorOpen(true, true));
   document.getElementById("share-btn")?.addEventListener("click", copyShareLink);
@@ -3278,6 +3473,7 @@ function bindUi() {
   document.getElementById("print-btn")?.addEventListener("click", printResultsTable);
   document.getElementById("clear-btn").addEventListener("click", () => {
     document.getElementById("names").value = "";
+    closeSuggest();
     lastResults = [];
     displayResults = [];
     setShareStatus("");

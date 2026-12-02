@@ -33,7 +33,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700&family=Noto+Serif+TC:wght@600&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/styles.css?v=20261119b" />
+  <link rel="stylesheet" href="assets/styles.css?v=20261202a" />
 </head>
 
 <body>
@@ -73,7 +73,8 @@
       </div>
       <div id="names-editor">
         <label for="names">球員名單</label>
-        <textarea id="names" rows="8" placeholder="每行一個中文全名"></textarea>
+        <textarea id="names" rows="8" placeholder="每行一個中文全名" autocomplete="off" aria-autocomplete="list" aria-controls="name-suggest" aria-expanded="false"></textarea>
+        <div id="name-suggest" class="name-suggest hidden" role="listbox" aria-label="呢一行的姓名建議" hidden></div>
       </div>
       <div class="actions">
         <button id="search-btn" type="button">查詢名單</button>
@@ -168,7 +169,7 @@
     <input type="hidden" name="error" value="" />
   </form>
 
-    <script src="assets/app.js?v=20261119i"></script>
+    <script src="assets/app.js?v=20261202b"></script>
 </body>
 
 </html>
