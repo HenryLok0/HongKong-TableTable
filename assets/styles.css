@@ -328,11 +328,13 @@ textarea {
 .rank-table-wrap {
   margin-top: 4px;
   max-height: min(70dvh, 760px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .rank-table {
-  width: max-content;
+  width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 15px;
 }
@@ -342,20 +344,33 @@ textarea {
   text-align: left;
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.rank-table th:nth-child(-n+4),
-.rank-table td:nth-child(-n+4) {
-  width: 0;
-}
-
+.rank-table th:nth-child(1),
+.rank-table td:nth-child(1) { width: 7%; }
 .rank-table th:nth-child(2),
-.rank-table td:nth-child(2) {
-  max-width: 8em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.rank-table td:nth-child(2) { width: 8%; }
+.rank-table th:nth-child(3),
+.rank-table td:nth-child(3) { width: 6%; }
+.rank-table th:nth-child(4),
+.rank-table td:nth-child(4) { width: 6%; }
+.rank-table th:nth-child(5),
+.rank-table td:nth-child(5) { width: 10%; }
+.rank-table th:nth-child(6),
+.rank-table td:nth-child(6) { width: 11%; }
+.rank-table th:nth-child(7),
+.rank-table td:nth-child(7) { width: 13%; }
+.rank-table th:nth-child(8),
+.rank-table td:nth-child(8) { width: 13%; }
+.rank-table th:nth-child(9),
+.rank-table td:nth-child(9) { width: 6%; }
+.rank-table th:nth-child(10),
+.rank-table td:nth-child(10) { width: 12%; }
+.rank-table th:nth-child(11),
+.rank-table td:nth-child(11) { width: 8%; }
 
 .rank-table tbody tr {
   height: 40px;
@@ -370,6 +385,7 @@ textarea {
   padding: 0;
   border: 0;
   line-height: 0;
+  overflow: visible;
 }
 
 .rank-table th {
@@ -382,20 +398,14 @@ textarea {
   font-weight: 700;
 }
 
-.rank-table td.rank-org,
-.rank-table td.rank-extra {
-  max-width: 14em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .rank-table button.rank-name {
+  display: block;
+  max-width: 100%;
   background: none;
   color: var(--accent);
   font-weight: 700;
   padding: 0;
   min-height: 0;
-  max-width: 8em;
   border-radius: 0;
   overflow: hidden;
   text-overflow: ellipsis;
