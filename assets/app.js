@@ -3671,6 +3671,20 @@ function rankListText(item, genderFilter) {
   return "未上榜";
 }
 
+function rankAgeText(entry) {
+  const item = {
+    query: entry.name,
+    matches: entry.player ? [entry.player] : findMatches(entry.name),
+    lcsd: findLcsd(entry.name),
+    hkttaPast: findHkttaPast(entry.name),
+    comp: findComp(entry.name),
+    badges: [],
+  };
+  const resolved = resolvedAge(item);
+  if (!resolved || resolved.estimated || !resolved.label) return "";
+  return resolved.label;
+}
+
 function rankBadgeText(name) {
   const best = bestBadge(findBadges(name));
   if (!best) return "";
@@ -3708,6 +3722,7 @@ function rankRowHtml(item, genderFilter) {
     <td><button type="button" class="rank-name" data-rank-name="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</button></td>
     <td>${points == null ? "" : points}</td>
     <td>${escapeHtml(division)}</td>
+    <td>${escapeHtml(rankAgeText(entry))}</td>
     <td class="rank-org">${escapeHtml(player?.coach || "")}</td>
     <td class="rank-org">${escapeHtml(player?.club || "")}</td>
     <td class="rank-org">${escapeHtml(player?.school || "")}</td>
@@ -3725,7 +3740,7 @@ function paintRankWindow() {
   const total = rankShownRows.length;
   if (!total) {
     rankWindowKey = "";
-    body.innerHTML = `<tr><td colspan="10">冇符合的球員。</td></tr>`;
+    body.innerHTML = `<tr><td colspan="11">冇符合的球員。</td></tr>`;
     return;
   }
   const view = wrap.clientHeight || 640;
@@ -3738,9 +3753,9 @@ function paintRankWindow() {
   const html = [];
   const top = start * RANK_ROW_H;
   const bottom = (total - end) * RANK_ROW_H;
-  if (top) html.push(`<tr class="rank-pad"><td colspan="10"><div style="height:${top}px"></div></td></tr>`);
+  if (top) html.push(`<tr class="rank-pad"><td colspan="11"><div style="height:${top}px"></div></td></tr>`);
   for (let i = start; i < end; i += 1) html.push(rankRowHtml(rankShownRows[i], genderFilter));
-  if (bottom) html.push(`<tr class="rank-pad"><td colspan="10"><div style="height:${bottom}px"></div></td></tr>`);
+  if (bottom) html.push(`<tr class="rank-pad"><td colspan="11"><div style="height:${bottom}px"></div></td></tr>`);
   const saved = wrap.scrollTop;
   rankPainting = true;
   body.innerHTML = html.join("");
