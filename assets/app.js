@@ -3260,6 +3260,7 @@ async function boot() {
     if (!hasMeta) await loadEdgeMeta();
     renderDataMeta();
     bindUi();
+    loadRankBoard();
     const extras = Promise.all([
       fetch(dataUrl("lcsd_age_maps.json")).then((res) => (res.ok ? res.json() : null)).catch(() => null),
       loadNameStats(),
@@ -3504,6 +3505,8 @@ const RANK_ROW_H = 40;
 let rankDetailName = "";
 let rankNameTimer = 0;
 let rankBuildTimer = 0;
+let rankBoardRows = null;
+let rankBoardState = "";
 let rankPeople = null;
 let rankPeopleStamp = "";
 let rankShownRows = [];
@@ -3546,7 +3549,76 @@ function lcsdHasPlayerRecord(recs) {
   return (recs || []).some((rec) => rec && rec.kind && rec.kind !== "prospectus");
 }
 
+function rankEntryFromBoard(row) {
+  const name = String(row?.n || "");
+  const key = normalizeName(name);
+  if (!key) return null;
+  const rankings = {};
+  for (const [group, triple] of Object.entries(row.r || {})) {
+    if (!Array.isArray(triple) || typeof triple[0] !== "number") continue;
+    rankings[group] = {
+      rank: triple[0],
+      prev: typeof triple[1] === "number" ? triple[1] : null,
+      points: typeof triple[2] === "number" ? triple[2] : null,
+    };
+  }
+  const org = Array.isArray(row.o) ? row.o : [];
+  const player = Object.keys(rankings).length
+    ? {
+        name,
+        gender: row.g || "",
+        coach: org[0] || "",
+        club: org[1] || "",
+        school: org[2] || "",
+        points: rankings.ALL?.points ?? null,
+        rankings,
+      }
+    : null;
+  return {
+    key,
+    name,
+    gender: row.g || "",
+    player,
+    ageText: row.a || "",
+    lcsdText: row.l || "",
+    badgeText: row.b || "",
+    past: row.p || {},
+  };
+}
+
+// Public pages load this summary instead of the full ranking, LCSD, and badge archives.
+async function loadRankBoard() {
+  rankBoardState = "loading";
+  try {
+    const res = await fetch(`${dataUrl("rank_board.json")}?v=20261202y`);
+    if (!res.ok) throw new Error(res.statusText);
+    const data = await res.json();
+    const people = [];
+    const names = [];
+    const hktta = new Set();
+    for (const row of data.rows || []) {
+      const entry = rankEntryFromBoard(row);
+      if (!entry) continue;
+      people.push(entry);
+      names.push(entry.name);
+      if (entry.player || Object.keys(entry.past).length) hktta.add(entry.name);
+    }
+    rankBoardRows = people;
+    rankBoardState = "ready";
+    if (!suggestIndex.length) {
+      suggestIndex = names;
+      suggestHktta = hktta;
+    }
+    if (!document.getElementById("rank-board")?.hidden) renderRankBoard();
+  } catch (err) {
+    rankBoardState = "error";
+    console.error(err);
+    if (!document.getElementById("rank-board")?.hidden) renderRankBoard();
+  }
+}
+
 function rankDirectory() {
+  if (edgeLookup && rankBoardRows) return rankBoardRows;
   const stamp = [
     snapshot?.players?.length || 0,
     Object.keys(lcsdIndex.players || {}).length,
@@ -3644,7 +3716,7 @@ function closeRankDialog() {
   if (dialog?.open) dialog.close();
 }
 
-function renderRankDetail(name) {
+async function renderRankDetail(name) {
   const dialog = document.getElementById("rank-dialog");
   const detail = document.getElementById("rank-detail");
   if (!dialog || !detail) return;
@@ -3653,6 +3725,38 @@ function renderRankDetail(name) {
     return;
   }
   rankDetailName = name;
+  if (edgeLookup) {
+    detail.innerHTML = `<p class="muted">載入緊…</p>`;
+    if (!dialog.open) dialog.showModal();
+    try {
+      const res = await fetch(apiUrl("api/lookup"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ names: [name] }),
+      });
+      if (!res.ok) throw new Error(res.statusText);
+      const data = await res.json();
+      if (rankDetailName !== name) return;
+      if (!snapshot) snapshot = {};
+      if (data.totals) snapshot.totals = data.totals;
+      if (data.period) snapshot.period = data.period;
+      if (data.updated) snapshot.updated = data.updated;
+      const item = (data.results || [])[0] || {
+        query: name,
+        matches: [],
+        possible: [],
+        lcsd: [],
+        badges: [],
+        hkttaPast: [],
+        comp: [],
+      };
+      detail.innerHTML = renderCard(item, snapshot.totals, "");
+    } catch (err) {
+      console.error(err);
+      if (rankDetailName === name) detail.innerHTML = `<p>資料暫時載入唔到。</p>`;
+    }
+    return;
+  }
   const matches = findMatches(name);
   const item = {
     query: name,
@@ -3676,7 +3780,12 @@ function rankMoveText(row) {
   return "持平";
 }
 
-function rankPastNumber(name, group) {
+function rankPastNumber(name, group, past) {
+  if (past) {
+    if (typeof past[group] === "number") return past[group];
+    if (typeof past.ALL === "number") return past.ALL;
+    return null;
+  }
   const rows = findHkttaPast(name).filter((row) => typeof row.rank === "number");
   const sameGroup = rows.filter((row) => row.group === group);
   const pool = sameGroup.length ? sameGroup : rows.filter((row) => row.group === "ALL");
@@ -3693,7 +3802,7 @@ function rankListText(item, genderFilter) {
     return prefix ? `${prefix} ${item.row.rank}` : String(item.row.rank);
   }
   const group = document.getElementById("rank-group")?.value || "ALL";
-  const past = rankPastNumber(entry.name, group);
+  const past = rankPastNumber(entry.name, group, entry.past);
   if (typeof past === "number") {
     const text = `過往第 ${past}`;
     return prefix ? `${prefix} ${text}` : text;
@@ -3702,6 +3811,7 @@ function rankListText(item, genderFilter) {
 }
 
 function rankAgeText(entry) {
+  if (typeof entry.ageText === "string") return entry.ageText;
   const item = {
     query: entry.name,
     matches: entry.player ? [entry.player] : findMatches(entry.name),
@@ -3747,6 +3857,8 @@ function rankRowHtml(item, genderFilter) {
   const points = row ? rankPoints(player, row) : null;
   const division = player ? (RANK_DIVISION[hkttaDivision(player)] || "") : "";
   const rankText = rankListText(item, genderFilter);
+  const lcsd = typeof entry.lcsdText === "string" ? entry.lcsdText : rankLcsdText(entry.name);
+  const badge = typeof entry.badgeText === "string" ? entry.badgeText : rankBadgeText(entry.name);
   return `<tr>
     <td>${escapeHtml(rankText)}</td>
     <td><button type="button" class="rank-name" data-rank-name="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</button></td>
@@ -3757,8 +3869,8 @@ function rankRowHtml(item, genderFilter) {
     <td class="rank-org">${escapeHtml(player?.club || "")}</td>
     <td class="rank-org">${escapeHtml(player?.school || "")}</td>
     <td class="${rankMoveClass(row?.rank, row?.prev)}">${escapeHtml(rankMoveText(row))}</td>
-    <td class="rank-extra">${escapeHtml(rankLcsdText(entry.name))}</td>
-    <td class="rank-extra">${escapeHtml(rankBadgeText(entry.name))}</td>
+    <td class="rank-extra">${escapeHtml(lcsd)}</td>
+    <td class="rank-extra">${escapeHtml(badge)}</td>
   </tr>`;
 }
 
@@ -3797,8 +3909,9 @@ function renderRankBoard() {
   const status = document.getElementById("rank-status");
   const body = document.getElementById("rank-rows");
   if (!status || !body) return;
-  if (!(snapshot.players || []).length && !Object.keys(lcsdIndex.players || {}).length) {
-    status.textContent = "全部名單載入緊。";
+  const hasSources = (snapshot?.players || []).length || Object.keys(lcsdIndex.players || {}).length;
+  if (!hasSources && !(edgeLookup && rankBoardRows)) {
+    status.textContent = rankBoardState === "error" ? "全部名單載入失敗。" : "全部名單載入緊。";
     body.innerHTML = "";
     return;
   }
