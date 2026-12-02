@@ -282,6 +282,118 @@ textarea {
   background: var(--wash);
 }
 
+.view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.view-tab {
+  background: transparent;
+  color: var(--heading);
+  border: 1px solid var(--line);
+}
+
+.view-tab[aria-selected="true"] {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: transparent;
+}
+
+.rank-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rank-filters label {
+  font-size: 14px;
+}
+
+.rank-filters select,
+.rank-filters input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 10px;
+}
+
+.rank-table-wrap {
+  margin-top: 4px;
+  overflow: auto;
+}
+
+.rank-table {
+  width: max-content;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.rank-table th,
+.rank-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.rank-table th:nth-child(-n+4),
+.rank-table td:nth-child(-n+4) {
+  width: 0;
+}
+
+.rank-table th:nth-child(2),
+.rank-table td:nth-child(2) {
+  max-width: 6.5em;
+  white-space: normal;
+}
+
+.rank-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rank-table td.rank-org {
+  white-space: normal;
+}
+
+.rank-table button.rank-name {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+  padding: 0;
+  min-height: 0;
+  border-radius: 0;
+  white-space: normal;
+}
+
+.rank-dialog {
+  width: min(720px, calc(100% - 32px));
+  max-height: min(84dvh, 900px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 16px;
+}
+
+.rank-dialog::backdrop {
+  background: rgba(22, 50, 79, 0.45);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -972,6 +1084,10 @@ footer {
 }
 
 @media (max-width: 800px) {
+  .rank-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .hero,
   main,
   footer {
@@ -1093,6 +1209,8 @@ footer {
 @media print {
   .settings,
   .hero,
+  .view-tabs,
+  .rank-dialog,
   .panel,
   .summary,
   .breakdown,

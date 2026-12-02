@@ -3228,6 +3228,7 @@ async function bootLocal(shared) {
     if (!(await loadNameStats())) buildNameStats();
     buildSuggestIndex();
     renderDataMeta();
+    if (rankDetailName) renderRankDetail(rankDetailName);
     if (lastResults.length) {
       lastResults = lastResults.map((item) => ({
         ...item,
@@ -3464,8 +3465,172 @@ function bindNameSuggest() {
   });
 }
 
+const RANK_DIVISION = {
+  "hktta-a": "甲組",
+  "hktta-b": "乙組",
+  "hktta-c": "丙組",
+  "hktta-d": "丁組",
+  "hktta-e": "戊組",
+};
+let rankDetailName = "";
+let rankNameTimer = 0;
+
+function rankPoints(player, row) {
+  if (typeof row?.points === "number") return row.points;
+  if (typeof player.points === "number") return player.points;
+  return null;
+}
+
+function filteredRankRows() {
+  const gender = document.getElementById("rank-gender")?.value || "";
+  const group = document.getElementById("rank-group")?.value || "ALL";
+  const division = document.getElementById("rank-division")?.value || "";
+  const needle = normalizeName(document.getElementById("rank-name")?.value || "");
+  const rows = [];
+  for (const player of snapshot.players || []) {
+    const row = player.rankings?.[group];
+    if (!row || typeof row.rank !== "number") continue;
+    if (gender && player.gender !== gender) continue;
+    if (division && hkttaDivision(player) !== division) continue;
+    if (needle && !normalizeName(player.name).includes(needle)) continue;
+    rows.push({ player, row });
+  }
+  rows.sort((a, b) => {
+    if (a.row.rank !== b.row.rank) return a.row.rank - b.row.rank;
+    // Men and women each restart at 1, so an unfiltered list keeps the two number-1s together.
+    if (!gender && a.player.gender !== b.player.gender) return a.player.gender === "M" ? -1 : 1;
+    return a.player.name.localeCompare(b.player.name, "zh-HK");
+  });
+  return rows;
+}
+
+function closeRankDialog() {
+  const dialog = document.getElementById("rank-dialog");
+  const detail = document.getElementById("rank-detail");
+  rankDetailName = "";
+  if (detail) detail.innerHTML = "";
+  if (dialog?.open) dialog.close();
+}
+
+function renderRankDetail(name) {
+  const dialog = document.getElementById("rank-dialog");
+  const detail = document.getElementById("rank-detail");
+  if (!dialog || !detail) return;
+  if (!name) {
+    closeRankDialog();
+    return;
+  }
+  rankDetailName = name;
+  const matches = findMatches(name);
+  const item = {
+    query: name,
+    matches,
+    possible: matches.length ? [] : findPossible(name),
+    lcsd: findLcsd(name),
+    badges: findBadges(name),
+    hkttaPast: findHkttaPast(name),
+    comp: findComp(name),
+  };
+  detail.innerHTML = renderCard(item, snapshot.totals, "");
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderRankBoard() {
+  const status = document.getElementById("rank-status");
+  const body = document.getElementById("rank-rows");
+  if (!status || !body) return;
+  if (!snapshot.players?.length) {
+    status.textContent = "全部排名要用成份今期榜。本地預覽載入完成後就會列出。";
+    body.innerHTML = "";
+    return;
+  }
+  const group = document.getElementById("rank-group")?.value || "ALL";
+  const genderFilter = document.getElementById("rank-gender")?.value || "";
+  const groupLabel = group === "ALL" ? "全港" : group;
+  const rows = filteredRankRows();
+  status.textContent = `${periodLabel() || "今期"} · ${groupLabel} · ${rows.length} 人`;
+  body.innerHTML = rows.map(({ player, row }) => {
+    const points = rankPoints(player, row);
+    const division = RANK_DIVISION[hkttaDivision(player)] || "";
+    const genderMark = player.gender === "F" ? "女" : "男";
+    const rankText = genderFilter ? String(row.rank) : `${genderMark} ${row.rank}`;
+    return `<tr>
+      <td>${escapeHtml(rankText)}</td>
+      <td><button type="button" class="rank-name" data-rank-name="${escapeHtml(player.name)}">${escapeHtml(player.name)}</button></td>
+      <td>${points == null ? "" : points}</td>
+      <td>${escapeHtml(division)}</td>
+      <td class="rank-org">${escapeHtml(player.coach || "")}</td>
+      <td class="rank-org">${escapeHtml(player.club || "")}</td>
+      <td class="rank-org">${escapeHtml(player.school || "")}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7">冇符合的球員。</td></tr>`;
+}
+
+function showView(view) {
+  const searchOn = view !== "rank";
+  const search = document.getElementById("search-panel");
+  const rank = document.getElementById("rank-board");
+  if (search) {
+    search.classList.toggle("hidden", !searchOn);
+    search.hidden = !searchOn;
+  }
+  if (rank) {
+    rank.classList.toggle("hidden", searchOn);
+    rank.hidden = searchOn;
+  }
+  document.getElementById("tab-search")?.setAttribute("aria-selected", searchOn ? "true" : "false");
+  document.getElementById("tab-rank")?.setAttribute("aria-selected", searchOn ? "false" : "true");
+  for (const id of ["summary", "breakdown"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const show = searchOn && lastResults.length > 0;
+    el.classList.toggle("hidden", !show);
+  }
+  const results = document.getElementById("results");
+  if (results) results.classList.toggle("hidden", !searchOn);
+  if (searchOn) closeRankDialog();
+  if (!searchOn) renderRankBoard();
+}
+
+function resetRankPage() {
+  closeRankDialog();
+  renderRankBoard();
+}
+
+function bindRankBoard() {
+  document.getElementById("tab-search")?.addEventListener("click", () => showView("search"));
+  document.getElementById("tab-rank")?.addEventListener("click", () => showView("rank"));
+  for (const id of ["rank-gender", "rank-group", "rank-division"]) {
+    document.getElementById(id)?.addEventListener("change", resetRankPage);
+  }
+  document.getElementById("rank-name")?.addEventListener("input", () => {
+    clearTimeout(rankNameTimer);
+    rankNameTimer = setTimeout(resetRankPage, 150);
+  });
+  document.getElementById("rank-rows")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-rank-name]");
+    if (!btn) return;
+    renderRankDetail(btn.getAttribute("data-rank-name"));
+  });
+  const dialog = document.getElementById("rank-dialog");
+  dialog?.addEventListener("click", (event) => {
+    if (event.target === dialog) closeRankDialog();
+  });
+  dialog?.addEventListener("close", () => {
+    rankDetailName = "";
+    const detail = document.getElementById("rank-detail");
+    if (detail) detail.innerHTML = "";
+  });
+  document.getElementById("rank-detail")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-hktta]");
+    if (!btn) return;
+    openHkttaSearch(btn.getAttribute("data-hktta"));
+  });
+}
+
 function bindUi() {
   bindNameSuggest();
+  bindRankBoard();
   document.getElementById("search-btn").addEventListener("click", runSearch);
   document.getElementById("edit-names-btn")?.addEventListener("click", () => setNamesEditorOpen(true, true));
   document.getElementById("share-btn")?.addEventListener("click", copyShareLink);

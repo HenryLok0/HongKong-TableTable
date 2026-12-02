@@ -33,7 +33,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700&family=Noto+Serif+TC:wght@600&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/styles.css?v=20261202a" />
+  <link rel="stylesheet" href="assets/styles.css?v=20261202k" />
 </head>
 
 <body>
@@ -66,7 +66,11 @@
   </header>
 
   <main>
-    <section class="panel">
+    <nav class="view-tabs" role="tablist" aria-label="頁面">
+      <button type="button" id="tab-search" class="view-tab" role="tab" aria-selected="true">查詢名單</button>
+      <button type="button" id="tab-rank" class="view-tab" role="tab" aria-selected="false">全部排名</button>
+    </nav>
+    <section id="search-panel" class="panel">
       <div id="names-compact" class="names-compact hidden">
         <p class="names-compact-text">已貼 <b id="names-count">0</b> 個名</p>
         <button type="button" id="edit-names-btn" class="ghost">改名單</button>
@@ -87,6 +91,63 @@
       <p id="share-status" class="hint" aria-live="polite"></p>
       <p id="search-status" class="hint" aria-live="polite"></p>
     </section>
+
+    <section id="rank-board" class="panel hidden" hidden>
+      <div class="rank-filters">
+        <label>性別
+          <select id="rank-gender">
+            <option value="">全部</option>
+            <option value="M">男</option>
+            <option value="F">女</option>
+          </select>
+        </label>
+        <label>年齡組
+          <select id="rank-group">
+            <option value="ALL">全港</option>
+            <option value="U21">U21</option>
+            <option value="U19">U19</option>
+            <option value="U17">U17</option>
+            <option value="U15">U15</option>
+            <option value="U13">U13</option>
+            <option value="U11">U11</option>
+            <option value="U9">U9</option>
+          </select>
+        </label>
+        <label>組別
+          <select id="rank-division">
+            <option value="">全部</option>
+            <option value="hktta-a">甲組</option>
+            <option value="hktta-b">乙組</option>
+            <option value="hktta-c">丙組</option>
+            <option value="hktta-d">丁組</option>
+            <option value="hktta-e">戊組</option>
+          </select>
+        </label>
+        <label>姓名
+          <input id="rank-name" type="search" placeholder="打字收窄" autocomplete="off" />
+        </label>
+      </div>
+      <p id="rank-status" class="hint"></p>
+      <div class="rank-table-wrap">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th>名次</th>
+              <th>姓名</th>
+              <th>積分</th>
+              <th>組別</th>
+              <th>教練</th>
+              <th>球會</th>
+              <th>學校</th>
+            </tr>
+          </thead>
+          <tbody id="rank-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <dialog id="rank-dialog" class="rank-dialog">
+      <div id="rank-detail"></div>
+    </dialog>
 
     <section id="summary" class="summary hidden"></section>
     <section id="breakdown" class="breakdown hidden">
@@ -169,7 +230,4 @@
     <input type="hidden" name="error" value="" />
   </form>
 
-    <script src="assets/app.js?v=20261202b"></script>
-</body>
-
-</html>
+    <script src="assets/app.js?v=20261202k"></script>
