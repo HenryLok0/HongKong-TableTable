@@ -1379,14 +1379,12 @@ function scheduleIndexWarm(ctx) {
   ctx.waitUntil(getIndex(ctx).catch(() => null));
 }
 
-// Match words that show up on table-tennis uploads even when the title omits 乒乓球.
-const TT_VIDEO_MARKS = ["乒乓球", "乒乓","桌球", "分齡", "乒總", "單打", "雙打", "混雙", "男單", "女單", "男雙", "女雙", "四強", "八強", "十六強", "準決", "決賽", "循環", "新秀賽", "乒"];
-
+// Round words such as 男單 and 四強 also appear on badminton and tennis.
+// Require 乒乓, which is contained in 乒乓球. 乒總 alone does not count.
 function ageVideoTitleOk(title, description, name) {
   const titleText = normalizeName(title);
   if (!titleText.includes(name)) return false;
-  const blob = normalizeName(`${title}\n${description}`);
-  return TT_VIDEO_MARKS.some((mark) => blob.includes(mark));
+  return normalizeName(`${title}\n${description}`).includes("乒乓");
 }
 
 // Watch links only. The key stays on the worker.
@@ -1399,8 +1397,8 @@ async function ageVideos(env, name, ctx) {
   });
   if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false, ok: false, quota: false };
   const cache = caches.default;
-  // New path so cached lists that stopped at 3 clips are not reused.
-  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt2/${encodeURIComponent(key)}`);
+  // New path so lists accepted on round words alone are not reused.
+  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt3/${encodeURIComponent(key)}`);
   const hit = await cache.match(cacheKey);
   if (hit) return { videos: await hit.json(), store: true, ok: true, quota: false };
   const url = new URL("https://www.googleapis.com/youtube/v3/search");

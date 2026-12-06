@@ -1780,8 +1780,8 @@ async function ageVideosFor(name) {
   if ([...key].length < 2) return [];
   if (ageVideoCache.has(key)) return ageVideoCache.get(key);
   if (ageVideoQuotaHit) return null;
-  // v=tt3 asks for an explicit ok flag, so a quota failure is not stored as no clips.
-  const query = `name=${encodeURIComponent(key)}&v=tt3`;
+  // v=tt4 drops cached lists that matched on round words without 乒乓.
+  const query = `name=${encodeURIComponent(key)}&v=tt4`;
   const urls = [`${apiUrl("api/age-videos")}?${query}`];
   if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
     urls.push(`https://hktt.henrylok.me/api/age-videos?${query}`);
