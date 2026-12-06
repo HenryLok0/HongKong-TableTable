@@ -1694,7 +1694,102 @@ function searchLinks(name) {
       label: "Google：乒總",
       href: `https://www.google.com/search?q=${q}+site%3Ahktta.org.hk+乒乓球`,
     },
+    {
+      label: "YouTube 搜尋片段",
+      href: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${name} 乒乓球`)}`,
+    },
+    {
+      label: "乒總 YouTube",
+      href: `https://www.youtube.com/@hktta/search?query=${q}`,
+    },
   ];
+}
+
+let matchVideos = {};
+
+function formatVideoClock(seconds) {
+  const total = Number(seconds);
+  if (!Number.isFinite(total) || total < 0) return "";
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hours ? `${hours}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+async function loadMatchVideos() {
+  try {
+    const res = await fetch(`${dataUrl("match_videos.json")}?v=20261206a`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const next = {};
+    for (const [name, clips] of Object.entries(data.players || {})) {
+      const key = normalizeName(name);
+      if (key && Array.isArray(clips)) next[key] = clips;
+    }
+    matchVideos = next;
+  } catch {
+    // The card still links to a YouTube search when the index is missing.
+  }
+}
+
+function renderMatchVideos(name) {
+  const clips = matchVideos[normalizeName(name)] || [];
+  if (!clips.length) return "";
+  const rows = clips.map((clip) => {
+    const clock = formatVideoClock(clip.t);
+    const start = Number.isFinite(Number(clip.t)) ? `&t=${Number(clip.t)}s` : "";
+    const href = `https://www.youtube.com/watch?v=${encodeURIComponent(clip.id)}${start}`;
+    const bits = [clip.title, clip.opp ? `對 ${clip.opp}` : "", clock].filter(Boolean);
+    return `<li><a href="${href}" target="_blank" rel="noreferrer">${escapeHtml(bits.join(" · "))}</a></li>`;
+  }).join("");
+  return `<div class="lcsd-box match-videos"><span>比賽片段</span><ul>${rows}</ul></div>`;
+}
+
+const ageVideoCache = new Map();
+
+async function ageVideosFor(name) {
+  const key = normalizeName(name);
+  if ([...key].length < 2) return [];
+  if (ageVideoCache.has(key)) return ageVideoCache.get(key);
+  const urls = [`${apiUrl("api/age-videos")}?name=${encodeURIComponent(key)}`];
+  if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
+    urls.push(`https://hktt.henrylok.me/api/age-videos?name=${encodeURIComponent(key)}`);
+  }
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const videos = (Array.isArray(data.videos) ? data.videos : []).slice(0, 3).filter((video) => {
+        return /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/.test(String(video.url || ""));
+      });
+      ageVideoCache.set(key, videos);
+      return videos;
+    } catch {
+      // Try the live host when the local preview has no worker.
+    }
+  }
+  return [];
+}
+
+function ageVideoBox(name) {
+  return `<div class="lcsd-box match-videos age-videos hidden" data-age-video="${escapeHtml(name)}" hidden></div>`;
+}
+
+async function fillAgeVideos(root) {
+  if (!root) return;
+  const boxes = [...root.querySelectorAll("[data-age-video]:not([data-age-filled])")].slice(0, 24);
+  await Promise.all(boxes.map(async (box) => {
+    box.dataset.ageFilled = "1";
+    const videos = await ageVideosFor(box.getAttribute("data-age-video") || "");
+    if (!videos.length || !box.isConnected) return;
+    box.hidden = false;
+    box.classList.remove("hidden");
+    box.innerHTML = `<span>分齡片段</span><ul>${videos.map((video) => {
+      return `<li><a href="${video.url}" target="_blank" rel="noreferrer">${escapeHtml(video.title || video.url)}</a></li>`;
+    }).join("")}</ul>`;
+  }));
 }
 
 function renderLinks(name) {
@@ -2424,6 +2519,8 @@ function renderCard(item, totals, orderLabel) {
       ${compHtml}
       ${lcsdHtml}
       ${badgeHtml}
+      ${renderMatchVideos(item.query)}
+      ${ageVideoBox(item.query)}
       <div class="links">${renderLinks(item.query)}</div>
     </article>${renderPossibleCards(item)}`;
   }
@@ -2452,6 +2549,8 @@ function renderCard(item, totals, orderLabel) {
         ${compHtml}
         ${lcsdHtml}
         ${badgeHtml}
+        ${renderMatchVideos(player.name)}
+        ${ageVideoBox(player.name)}
         <div class="links">${renderLinks(player.name)}</div>
       </article>`;
     })
@@ -2872,6 +2971,7 @@ function renderResults() {
     })
     .join("") || `<p class="hint">呢組篩選冇符合嘅球員。</p>`;
   fillExportTable(displayResults);
+  fillAgeVideos(document.getElementById("results"));
   const status = document.getElementById("filter-status");
   if (status) {
     const picked = [...document.querySelectorAll("#filter-box input:checked")].map((el) => el.getAttribute("data-label"));
@@ -3218,6 +3318,7 @@ async function bootLocal(shared) {
       fetch(`${dataUrl("badges.json")}?v=20261118l`),
       fetch(dataUrl("hktta_history.json")),
       fetch(dataUrl("comp.json")),
+      loadMatchVideos(),
     ]);
     if (lcsdRes.ok) lcsdIndex = await lcsdRes.json();
     if (ageMapRes.ok) lcsdAgeMaps = await ageMapRes.json();
@@ -3264,12 +3365,13 @@ async function boot() {
     const extras = Promise.all([
       fetch(dataUrl("lcsd_age_maps.json")).then((res) => (res.ok ? res.json() : null)).catch(() => null),
       loadNameStats(),
+      loadMatchVideos(),
     ]);
     const searching = shared.length ? runSearch() : null;
     const [ageMaps] = await extras;
     if (ageMaps) lcsdAgeMaps = ageMaps;
     if (searching) await searching;
-    if (ageMaps && lastResults.length) renderResults();
+    if (lastResults.length) renderResults();
     return;
   }
   if (hasMeta) renderDataMeta();
@@ -3751,6 +3853,7 @@ async function renderRankDetail(name) {
         comp: [],
       };
       detail.innerHTML = renderCard(item, snapshot.totals, "");
+      fillAgeVideos(detail);
     } catch (err) {
       console.error(err);
       if (rankDetailName === name) detail.innerHTML = `<p>資料暫時載入唔到。</p>`;
@@ -3768,6 +3871,7 @@ async function renderRankDetail(name) {
     comp: findComp(name),
   };
   detail.innerHTML = renderCard(item, snapshot.totals, "");
+  fillAgeVideos(detail);
   if (!dialog.open) dialog.showModal();
 }
 

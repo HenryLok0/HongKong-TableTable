@@ -6,6 +6,8 @@ const SHORT_ID_LEN = 8;
 const INDEX_TTL_MS = 60 * 60 * 1000;
 const ORIGIN_JSON_MAX_AGE = 3600;
 const META_MAX_AGE = 300;
+const AGE_VIDEO_MAX_AGE = 7 * 24 * 3600;
+const AGE_VIDEO_LIMIT = 3;
 // Bind KV as LINKS. Set Worker secret ADMIN_SECRET for /admin query logs.
 const QUERY_PREFIX = "q:";
 const QUERY_LOG_LIMIT = 300;
@@ -1377,6 +1379,51 @@ function scheduleIndexWarm(ctx) {
   ctx.waitUntil(getIndex(ctx).catch(() => null));
 }
 
+function ageVideoTitleOk(title, name) {
+  const text = normalizeName(title);
+  return text.includes(name) && text.includes("分齡");
+}
+
+// Titles only. The key stays on the worker; the card receives watch links.
+async function ageVideos(env, name, ctx) {
+  const key = normalizeName(name);
+  const chars = [...key];
+  const han = chars.length >= 2 && chars.length <= 5 && chars.every((ch) => {
+    const cp = ch.codePointAt(0);
+    return (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x3ffff);
+  });
+  if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false };
+  const cache = caches.default;
+  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-age/${encodeURIComponent(key)}`);
+  const hit = await cache.match(cacheKey);
+  if (hit) return { videos: await hit.json(), store: true };
+  const url = new URL("https://www.googleapis.com/youtube/v3/search");
+  url.searchParams.set("part", "snippet");
+  url.searchParams.set("type", "video");
+  url.searchParams.set("maxResults", "8");
+  url.searchParams.set("q", `${key} 乒乓球 分齡`);
+  url.searchParams.set("relevanceLanguage", "zh-Hant");
+  url.searchParams.set("key", env.YOUTUBE_API_KEY);
+  const res = await fetch(url);
+  if (!res.ok) return { videos: [], store: false };
+  const data = await res.json();
+  const videos = [];
+  for (const item of data.items || []) {
+    const title = String(item?.snippet?.title || "");
+    const id = String(item?.id?.videoId || "");
+    if (!/^[\w-]{6,}$/.test(id) || !ageVideoTitleOk(title, key)) continue;
+    videos.push({ title, url: `https://www.youtube.com/watch?v=${id}` });
+    if (videos.length >= AGE_VIDEO_LIMIT) break;
+  }
+  ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(videos), {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": `public, max-age=${AGE_VIDEO_MAX_AGE}`,
+    },
+  })));
+  return { videos, store: true };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const incoming = new URL(request.url);
@@ -1437,6 +1484,17 @@ export default {
       const token = await loadShort(env, shortGet[1]);
       if (!token) return json({ error: "not found" }, { status: 404 });
       return json({ s: token });
+    }
+
+    if (path === "/api/age-videos" && request.method === "GET") {
+      try {
+        const name = new URL(request.url).searchParams.get("name") || "";
+        const result = await ageVideos(env, name, ctx);
+        const cache = result.store ? `public, max-age=${AGE_VIDEO_MAX_AGE}` : "no-store";
+        return json({ videos: result.videos }, { cache, cors: true });
+      } catch {
+        return json({ videos: [] }, { cors: true });
+      }
     }
 
     if (path === "/api/name-hits" && request.method === "GET") {

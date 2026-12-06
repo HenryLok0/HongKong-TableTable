@@ -1,5 +1,5 @@
-# Live worker name on Cloudflare. Bind KV as LINKS and secret ADMIN_SECRET
-# in the dashboard; do not commit those IDs.
+# Live worker name on Cloudflare. Bind KV as LINKS and secrets ADMIN_SECRET
+# and YOUTUBE_API_KEY in the dashboard; do not commit those values.
 name = "hk-tt"
 main = "workers/hk-tt.js"
 compatibility_date = "2026-09-14"

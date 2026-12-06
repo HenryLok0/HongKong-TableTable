@@ -821,6 +821,12 @@ button:disabled {
   margin-top: 12px;
 }
 
+.match-videos a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .lcsd-box > span {
   display: flex;
   flex-wrap: wrap;
