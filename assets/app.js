@@ -1752,9 +1752,11 @@ async function ageVideosFor(name) {
   const key = normalizeName(name);
   if ([...key].length < 2) return [];
   if (ageVideoCache.has(key)) return ageVideoCache.get(key);
-  const urls = [`${apiUrl("api/age-videos")}?name=${encodeURIComponent(key)}`];
+  // v=tt bypasses browser caches of the old 分齡-only empty responses.
+  const query = `name=${encodeURIComponent(key)}&v=tt`;
+  const urls = [`${apiUrl("api/age-videos")}?${query}`];
   if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
-    urls.push(`https://hktt.henrylok.me/api/age-videos?name=${encodeURIComponent(key)}`);
+    urls.push(`https://hktt.henrylok.me/api/age-videos?${query}`);
   }
   for (const url of urls) {
     try {
@@ -1786,7 +1788,7 @@ async function fillAgeVideos(root) {
     if (!videos.length || !box.isConnected) return;
     box.hidden = false;
     box.classList.remove("hidden");
-    box.innerHTML = `<span>分齡片段</span><ul>${videos.map((video) => {
+    box.innerHTML = `<span>YouTube 片段</span><ul>${videos.map((video) => {
       return `<li><a href="${video.url}" target="_blank" rel="noreferrer">${escapeHtml(video.title || video.url)}</a></li>`;
     }).join("")}</ul>`;
   }));

@@ -1379,12 +1379,17 @@ function scheduleIndexWarm(ctx) {
   ctx.waitUntil(getIndex(ctx).catch(() => null));
 }
 
-function ageVideoTitleOk(title, name) {
-  const text = normalizeName(title);
-  return text.includes(name) && text.includes("分齡");
+// Match words that show up on table-tennis uploads even when the title omits 乒乓球.
+const TT_VIDEO_MARKS = ["乒乓球", "桌球", "分齡", "乒總", "單打", "雙打", "混雙", "男單", "女單", "男雙", "女雙", "四強", "八強", "十六強", "準決", "決賽", "循環", "新秀賽", "乒"];
+
+function ageVideoTitleOk(title, description, name) {
+  const titleText = normalizeName(title);
+  if (!titleText.includes(name)) return false;
+  const blob = normalizeName(`${title}\n${description}`);
+  return TT_VIDEO_MARKS.some((mark) => blob.includes(mark));
 }
 
-// Titles only. The key stays on the worker; the card receives watch links.
+// Watch links only. The key stays on the worker.
 async function ageVideos(env, name, ctx) {
   const key = normalizeName(name);
   const chars = [...key];
@@ -1394,14 +1399,15 @@ async function ageVideos(env, name, ctx) {
   });
   if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false };
   const cache = caches.default;
-  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-age/${encodeURIComponent(key)}`);
+  // New path so the old 分齡-only empty results are not reused.
+  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt/${encodeURIComponent(key)}`);
   const hit = await cache.match(cacheKey);
   if (hit) return { videos: await hit.json(), store: true };
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.searchParams.set("part", "snippet");
   url.searchParams.set("type", "video");
-  url.searchParams.set("maxResults", "8");
-  url.searchParams.set("q", `${key} 乒乓球 分齡`);
+  url.searchParams.set("maxResults", "15");
+  url.searchParams.set("q", `${key} 乒乓球`);
   url.searchParams.set("relevanceLanguage", "zh-Hant");
   url.searchParams.set("key", env.YOUTUBE_API_KEY);
   const res = await fetch(url);
@@ -1410,8 +1416,9 @@ async function ageVideos(env, name, ctx) {
   const videos = [];
   for (const item of data.items || []) {
     const title = String(item?.snippet?.title || "");
+    const description = String(item?.snippet?.description || "");
     const id = String(item?.id?.videoId || "");
-    if (!/^[\w-]{6,}$/.test(id) || !ageVideoTitleOk(title, key)) continue;
+    if (!/^[\w-]{6,}$/.test(id) || !ageVideoTitleOk(title, description, key)) continue;
     videos.push({ title, url: `https://www.youtube.com/watch?v=${id}` });
     if (videos.length >= AGE_VIDEO_LIMIT) break;
   }
