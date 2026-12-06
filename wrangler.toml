@@ -1,9 +1,20 @@
-# Live worker name on Cloudflare. Bind KV as LINKS and secrets ADMIN_SECRET
-# and YOUTUBE_API_KEY in the dashboard; do not commit those values.
+# Live worker name on Cloudflare. Secrets ADMIN_SECRET and YOUTUBE_API_KEY
+# stay in the dashboard; do not commit those values.
 name = "hk-tt"
 main = "workers/hk-tt.js"
 compatibility_date = "2026-09-14"
+preview_urls = false
 
 # Hourly warm of origin JSON cache + lookup index.
 [triggers]
 crons = ["10 * * * *"]
+
+[[kv_namespaces]]
+binding = "LINKS"
+id = "1bf7710af4c64fb6832645403e9aa880"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
