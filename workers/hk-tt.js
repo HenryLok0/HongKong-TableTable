@@ -1380,7 +1380,7 @@ function scheduleIndexWarm(ctx) {
 }
 
 // Match words that show up on table-tennis uploads even when the title omits 乒乓球.
-const TT_VIDEO_MARKS = ["乒乓球", "桌球", "分齡", "乒總", "單打", "雙打", "混雙", "男單", "女單", "男雙", "女雙", "四強", "八強", "十六強", "準決", "決賽", "循環", "新秀賽", "乒"];
+const TT_VIDEO_MARKS = ["乒乓球", "乒乓","桌球", "分齡", "乒總", "單打", "雙打", "混雙", "男單", "女單", "男雙", "女雙", "四強", "八強", "十六強", "準決", "決賽", "循環", "新秀賽", "乒"];
 
 function ageVideoTitleOk(title, description, name) {
   const titleText = normalizeName(title);
