@@ -1380,11 +1380,12 @@ function scheduleIndexWarm(ctx) {
 }
 
 // Round words such as 男單 and 四強 also appear on badminton and tennis.
-// Require 乒乓, which is contained in 乒乓球. 乒總 alone does not count.
-function ageVideoTitleOk(title, description, name) {
+// Require 乒乓 in the title or description, or the hkttf. com channel.
+function ageVideoTitleOk(title, description, channel, name) {
   const titleText = normalizeName(title);
   if (!titleText.includes(name)) return false;
-  return normalizeName(`${title}\n${description}`).includes("乒乓");
+  if (normalizeName(`${title}\n${description}`).includes("乒乓")) return true;
+  return normalizeName(channel).toLowerCase().includes("hkttf");
 }
 
 // Watch links only. The key stays on the worker.
@@ -1397,8 +1398,8 @@ async function ageVideos(env, name, ctx) {
   });
   if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false, ok: false, quota: false };
   const cache = caches.default;
-  // New path so lists accepted on round words alone are not reused.
-  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt3/${encodeURIComponent(key)}`);
+  // New path so empty lists from before the hkttf channel rule are not reused.
+  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt4/${encodeURIComponent(key)}`);
   const hit = await cache.match(cacheKey);
   if (hit) return { videos: await hit.json(), store: true, ok: true, quota: false };
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
@@ -1425,8 +1426,9 @@ async function ageVideos(env, name, ctx) {
   for (const item of data.items || []) {
     const title = String(item?.snippet?.title || "");
     const description = String(item?.snippet?.description || "");
+    const channel = String(item?.snippet?.channelTitle || "");
     const id = String(item?.id?.videoId || "");
-    if (!/^[\w-]{6,}$/.test(id) || !ageVideoTitleOk(title, description, key)) continue;
+    if (!/^[\w-]{6,}$/.test(id) || !ageVideoTitleOk(title, description, channel, key)) continue;
     videos.push({ title, url: `https://www.youtube.com/watch?v=${id}` });
     if (videos.length >= AGE_VIDEO_LIMIT) break;
   }

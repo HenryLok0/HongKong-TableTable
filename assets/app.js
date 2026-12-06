@@ -1780,8 +1780,8 @@ async function ageVideosFor(name) {
   if ([...key].length < 2) return [];
   if (ageVideoCache.has(key)) return ageVideoCache.get(key);
   if (ageVideoQuotaHit) return null;
-  // v=tt4 drops cached lists that matched on round words without 乒乓.
-  const query = `name=${encodeURIComponent(key)}&v=tt4`;
+  // v=tt5 drops empty lists cached before the hkttf channel rule.
+  const query = `name=${encodeURIComponent(key)}&v=tt5`;
   const urls = [`${apiUrl("api/age-videos")}?${query}`];
   if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
     urls.push(`https://hktt.henrylok.me/api/age-videos?${query}`);
