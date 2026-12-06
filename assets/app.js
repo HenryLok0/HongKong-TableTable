@@ -209,6 +209,7 @@ const FILTERS = [
   { group: "extra", id: "has-coach", label: "教練" },
   { group: "extra", id: "has-club", label: "球會" },
   { group: "extra", id: "has-school", label: "學校" },
+  { group: "extra", id: "has-youtube", label: "有 YouTube 紀錄" },
   { group: "bucket", id: "none", label: "完全沒有任何紀錄" },
   ...BADGE_FILTERS.map((b) => ({ group: "badge", id: b.id, label: b.label })),
   ...AGE_BANDS.map((b) => ({ group: "age", id: b.id, label: b.label })),
@@ -1792,6 +1793,8 @@ async function fillAgeVideos(root) {
       return `<li><a href="${video.url}" target="_blank" rel="noreferrer">${escapeHtml(video.title || video.url)}</a></li>`;
     }).join("")}</ul>`;
   }));
+  // Clips arrive after the first filter render. Show the chip only once someone has one.
+  if (root.id === "results" && lastResults.length) buildFilters(lastResults);
 }
 
 function renderLinks(name) {
@@ -2681,6 +2684,16 @@ function hasHkttaField(item, key) {
   return (item.matches || []).some((p) => String(p[key] || "").trim());
 }
 
+function itemHasYoutube(item) {
+  const names = [item.query, ...(item.matches || []).map((player) => player.name)];
+  return names.some((name) => {
+    const key = normalizeName(name);
+    if (!key) return false;
+    if ((matchVideos[key] || []).length) return true;
+    return (ageVideoCache.get(key) || []).length > 0;
+  });
+}
+
 function extraHas(item, id) {
   if (id === "has-lcsd") return Boolean(item.lcsd.length);
   if (id === "has-comp") return Boolean((item.comp || []).length);
@@ -2689,6 +2702,7 @@ function extraHas(item, id) {
   if (id === "has-coach") return hasHkttaField(item, "coach");
   if (id === "has-club") return hasHkttaField(item, "club");
   if (id === "has-school") return hasHkttaField(item, "school");
+  if (id === "has-youtube") return itemHasYoutube(item);
   return false;
 }
 
