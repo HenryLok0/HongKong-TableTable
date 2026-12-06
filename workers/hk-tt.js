@@ -7,7 +7,7 @@ const INDEX_TTL_MS = 60 * 60 * 1000;
 const ORIGIN_JSON_MAX_AGE = 3600;
 const META_MAX_AGE = 300;
 const AGE_VIDEO_MAX_AGE = 7 * 24 * 3600;
-const AGE_VIDEO_LIMIT = 3;
+const AGE_VIDEO_LIMIT = 15;
 // Bind KV as LINKS. Set Worker secret ADMIN_SECRET for /admin query logs.
 const QUERY_PREFIX = "q:";
 const QUERY_LOG_LIMIT = 300;
@@ -1399,8 +1399,8 @@ async function ageVideos(env, name, ctx) {
   });
   if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false };
   const cache = caches.default;
-  // New path so the old 分齡-only empty results are not reused.
-  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt/${encodeURIComponent(key)}`);
+  // New path so cached lists that stopped at 3 clips are not reused.
+  const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt2/${encodeURIComponent(key)}`);
   const hit = await cache.match(cacheKey);
   if (hit) return { videos: await hit.json(), store: true };
   const url = new URL("https://www.googleapis.com/youtube/v3/search");

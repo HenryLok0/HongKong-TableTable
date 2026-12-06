@@ -1734,6 +1734,11 @@ async function loadMatchVideos() {
   }
 }
 
+function videoLinkHtml(href, title) {
+  const label = escapeHtml(title || href);
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer"><span class="yt-mark" aria-hidden="true"></span><span>${label}</span></a>`;
+}
+
 function renderMatchVideos(name) {
   const clips = matchVideos[normalizeName(name)] || [];
   if (!clips.length) return "";
@@ -1742,7 +1747,7 @@ function renderMatchVideos(name) {
     const start = Number.isFinite(Number(clip.t)) ? `&t=${Number(clip.t)}s` : "";
     const href = `https://www.youtube.com/watch?v=${encodeURIComponent(clip.id)}${start}`;
     const bits = [clip.title, clip.opp ? `對 ${clip.opp}` : "", clock].filter(Boolean);
-    return `<li><a href="${href}" target="_blank" rel="noreferrer">${escapeHtml(bits.join(" · "))}</a></li>`;
+    return `<li>${videoLinkHtml(href, bits.join(" · "))}</li>`;
   }).join("");
   return `<div class="lcsd-box match-videos"><span>比賽片段</span><ul>${rows}</ul></div>`;
 }
@@ -1753,8 +1758,8 @@ async function ageVideosFor(name) {
   const key = normalizeName(name);
   if ([...key].length < 2) return [];
   if (ageVideoCache.has(key)) return ageVideoCache.get(key);
-  // v=tt bypasses browser caches of the old 分齡-only empty responses.
-  const query = `name=${encodeURIComponent(key)}&v=tt`;
+  // v=tt2 bypasses caches of the 3-clip responses.
+  const query = `name=${encodeURIComponent(key)}&v=tt2`;
   const urls = [`${apiUrl("api/age-videos")}?${query}`];
   if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
     urls.push(`https://hktt.henrylok.me/api/age-videos?${query}`);
@@ -1764,7 +1769,7 @@ async function ageVideosFor(name) {
       const res = await fetch(url);
       if (!res.ok) continue;
       const data = await res.json();
-      const videos = (Array.isArray(data.videos) ? data.videos : []).slice(0, 3).filter((video) => {
+      const videos = (Array.isArray(data.videos) ? data.videos : []).slice(0, 15).filter((video) => {
         return /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/.test(String(video.url || ""));
       });
       ageVideoCache.set(key, videos);
@@ -1774,6 +1779,16 @@ async function ageVideosFor(name) {
     }
   }
   return [];
+}
+
+function ageVideoListHtml(videos) {
+  const items = videos.map((video) => `<li>${videoLinkHtml(video.url, video.title || video.url)}</li>`);
+  const preview = items.slice(0, 3).join("");
+  const rest = items.slice(3);
+  const more = rest.length
+    ? `<details class="lcsd-more"><summary>展開更多（${rest.length}）</summary><ul>${rest.join("")}</ul></details>`
+    : "";
+  return `<ul>${preview}</ul>${more}`;
 }
 
 function ageVideoBox(name) {
@@ -1789,9 +1804,7 @@ async function fillAgeVideos(root) {
     if (!videos.length || !box.isConnected) return;
     box.hidden = false;
     box.classList.remove("hidden");
-    box.innerHTML = `<span>YouTube 片段</span><ul>${videos.map((video) => {
-      return `<li><a href="${video.url}" target="_blank" rel="noreferrer">${escapeHtml(video.title || video.url)}</a></li>`;
-    }).join("")}</ul>`;
+    box.innerHTML = `<span>YouTube 片段</span>${ageVideoListHtml(videos)}`;
   }));
   // Clips arrive after the first filter render. Show the chip only once someone has one.
   if (root.id === "results" && lastResults.length) buildFilters(lastResults);
@@ -2000,10 +2013,19 @@ function lcsdWithPlace(event, loose) {
   return merged;
 }
 
+function lcsdIsBareSchedule(rec) {
+  // A fixture that never named a group. It only becomes the word 比賽.
+  return !String(rec.group || "").trim() && rec.ageMin == null && !rec.stroke && !rec.place;
+}
+
 function lcsdBundleView(recs) {
-  const loose = lcsdLoosePlace(recs);
-  const grouped = recs.filter((rec) => String(rec.group || "").trim());
-  if (!loose) return { events: recs, headPlace: null };
+  // Drop that fixture when the same district and year already has a real event.
+  const rows = recs.some((rec) => !lcsdIsBareSchedule(rec))
+    ? recs.filter((rec) => !lcsdIsBareSchedule(rec))
+    : recs;
+  const loose = lcsdLoosePlace(rows);
+  const grouped = rows.filter((rec) => String(rec.group || "").trim());
+  if (!loose) return { events: rows, headPlace: null };
   if (lcsdHasOwnEvent(loose)) {
     const open = grouped.filter((rec) => !rec.place && lcsdStrokeLabel(rec) === lcsdStrokeLabel(loose));
     const ageMatch = open.filter((rec) => lcsdSameEvent(rec, loose));

@@ -821,10 +821,32 @@ button:disabled {
   margin-top: 12px;
 }
 
+.match-videos ul {
+  list-style: none;
+  padding-left: 0;
+}
+
+.match-videos li + li {
+  margin-top: 6px;
+}
+
 .match-videos a {
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.match-videos a .yt-mark::before {
+  content: "▶";
+  font-size: 0.72em;
+}
+
+.match-videos a > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .lcsd-box > span {
@@ -838,6 +860,14 @@ button:disabled {
 
 .lcsd-more {
   margin-top: 6px;
+}
+
+.age-videos summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  width: fit-content;
 }
 
 .lcsd-box summary {
