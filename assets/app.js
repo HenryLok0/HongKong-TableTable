@@ -1753,13 +1753,35 @@ function renderMatchVideos(name) {
 }
 
 const ageVideoCache = new Map();
+const AGE_VIDEO_LOOKUP_CAP = 60;
+let ageVideoSearchKey = "";
+let ageVideoLookupNames = new Set();
+let ageVideoQuotaHit = false;
+
+function noteAgeVideoSearch(results) {
+  const stamp = (results || []).map((item) => normalizeName(item.query)).join("\n");
+  if (stamp === ageVideoSearchKey) return;
+  ageVideoSearchKey = stamp;
+  ageVideoLookupNames = new Set();
+}
+
+function ageVideoBoxAllowed(name, listMode) {
+  if (ageVideoCache.has(name)) return true;
+  if (ageVideoQuotaHit) return false;
+  if (!listMode) return true;
+  if (ageVideoLookupNames.has(name)) return true;
+  if (ageVideoLookupNames.size >= AGE_VIDEO_LOOKUP_CAP) return false;
+  ageVideoLookupNames.add(name);
+  return true;
+}
 
 async function ageVideosFor(name) {
   const key = normalizeName(name);
   if ([...key].length < 2) return [];
   if (ageVideoCache.has(key)) return ageVideoCache.get(key);
-  // v=tt2 bypasses caches of the 3-clip responses.
-  const query = `name=${encodeURIComponent(key)}&v=tt2`;
+  if (ageVideoQuotaHit) return null;
+  // v=tt3 asks for an explicit ok flag, so a quota failure is not stored as no clips.
+  const query = `name=${encodeURIComponent(key)}&v=tt3`;
   const urls = [`${apiUrl("api/age-videos")}?${query}`];
   if (!/hktt\.henrylok\.me$/i.test(location.hostname)) {
     urls.push(`https://hktt.henrylok.me/api/age-videos?${query}`);
@@ -1769,6 +1791,11 @@ async function ageVideosFor(name) {
       const res = await fetch(url);
       if (!res.ok) continue;
       const data = await res.json();
+      if (data.quota) {
+        ageVideoQuotaHit = true;
+        return null;
+      }
+      if (!data.ok) return null;
       const videos = (Array.isArray(data.videos) ? data.videos : []).slice(0, 15).filter((video) => {
         return /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/.test(String(video.url || ""));
       });
@@ -1778,7 +1805,18 @@ async function ageVideosFor(name) {
       // Try the live host when the local preview has no worker.
     }
   }
-  return [];
+  return null;
+}
+
+async function runAgeVideoPool(names) {
+  const queue = [...names];
+  const workers = Array.from({ length: Math.min(6, queue.length) }, async () => {
+    while (queue.length && !ageVideoQuotaHit) {
+      const name = queue.shift();
+      await ageVideosFor(name);
+    }
+  });
+  await Promise.all(workers);
 }
 
 function ageVideoListHtml(videos) {
@@ -1797,17 +1835,32 @@ function ageVideoBox(name) {
 
 async function fillAgeVideos(root) {
   if (!root) return;
-  const boxes = [...root.querySelectorAll("[data-age-video]:not([data-age-filled])")].slice(0, 24);
-  await Promise.all(boxes.map(async (box) => {
+  const listMode = root.id === "results";
+  if (listMode) noteAgeVideoSearch(lastResults);
+  const boxes = [...root.querySelectorAll("[data-age-video]:not([data-age-filled])")];
+  const chosen = [];
+  for (const box of boxes) {
+    const name = normalizeName(box.getAttribute("data-age-video") || "");
+    if (!ageVideoBoxAllowed(name, listMode)) continue;
     box.dataset.ageFilled = "1";
-    const videos = await ageVideosFor(box.getAttribute("data-age-video") || "");
-    if (!videos.length || !box.isConnected) return;
+    chosen.push(box);
+  }
+  const pending = [];
+  for (const box of chosen) {
+    const name = normalizeName(box.getAttribute("data-age-video") || "");
+    if (!ageVideoCache.has(name) && !pending.includes(name)) pending.push(name);
+  }
+  await runAgeVideoPool(pending);
+  for (const box of chosen) {
+    if (!box.isConnected) continue;
+    const videos = ageVideoCache.get(normalizeName(box.getAttribute("data-age-video") || ""));
+    if (!videos?.length) continue;
     box.hidden = false;
     box.classList.remove("hidden");
     box.innerHTML = `<span>YouTube 片段</span>${ageVideoListHtml(videos)}`;
-  }));
+  }
   // Clips arrive after the first filter render. Show the chip only once someone has one.
-  if (root.id === "results" && lastResults.length) buildFilters(lastResults);
+  if (listMode && lastResults.length) buildFilters(lastResults);
 }
 
 function renderLinks(name) {

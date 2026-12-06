@@ -1397,12 +1397,12 @@ async function ageVideos(env, name, ctx) {
     const cp = ch.codePointAt(0);
     return (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x3ffff);
   });
-  if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false };
+  if (!han || !env.YOUTUBE_API_KEY) return { videos: [], store: false, ok: false, quota: false };
   const cache = caches.default;
   // New path so cached lists that stopped at 3 clips are not reused.
   const cacheKey = new Request(`${SITE_ORIGIN}/__yt-tt2/${encodeURIComponent(key)}`);
   const hit = await cache.match(cacheKey);
-  if (hit) return { videos: await hit.json(), store: true };
+  if (hit) return { videos: await hit.json(), store: true, ok: true, quota: false };
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.searchParams.set("part", "snippet");
   url.searchParams.set("type", "video");
@@ -1411,7 +1411,17 @@ async function ageVideos(env, name, ctx) {
   url.searchParams.set("relevanceLanguage", "zh-Hant");
   url.searchParams.set("key", env.YOUTUBE_API_KEY);
   const res = await fetch(url);
-  if (!res.ok) return { videos: [], store: false };
+  if (!res.ok) {
+    let quota = false;
+    try {
+      const err = await res.json();
+      const reasons = (err?.error?.errors || []).map((item) => item.reason);
+      quota = reasons.includes("quotaExceeded") || reasons.includes("dailyLimitExceeded");
+    } catch {
+      // A non-JSON error is still a failed search, not an empty result.
+    }
+    return { videos: [], store: false, ok: false, quota };
+  }
   const data = await res.json();
   const videos = [];
   for (const item of data.items || []) {
@@ -1428,7 +1438,7 @@ async function ageVideos(env, name, ctx) {
       "cache-control": `public, max-age=${AGE_VIDEO_MAX_AGE}`,
     },
   })));
-  return { videos, store: true };
+  return { videos, store: true, ok: true, quota: false };
 }
 
 export default {
@@ -1498,9 +1508,13 @@ export default {
         const name = new URL(request.url).searchParams.get("name") || "";
         const result = await ageVideos(env, name, ctx);
         const cache = result.store ? `public, max-age=${AGE_VIDEO_MAX_AGE}` : "no-store";
-        return json({ videos: result.videos }, { cache, cors: true });
+        return json({
+          videos: result.videos,
+          ok: Boolean(result.ok),
+          quota: Boolean(result.quota),
+        }, { cache, cors: true });
       } catch {
-        return json({ videos: [] }, { cors: true });
+        return json({ videos: [], ok: false, quota: false }, { cors: true });
       }
     }
 
