@@ -580,6 +580,14 @@ def parse_pdf(path: Path, meta: dict) -> tuple[list[dict], dict[str, dict], dict
         if info.get("group"):
             row["group"] = info["group"]
         row["place"] = info["place"]
+        # Worded winner tables have no letter code. Keep the stroke and age that were read.
+        if not str(row.get("group") or "").strip():
+            if info.get("stroke"):
+                row["stroke"] = info["stroke"]
+                row["doubles"] = bool(info.get("doubles"))
+            if info.get("ageMin") is not None:
+                row["ageMin"] = info["ageMin"]
+                row["ageMax"] = info.get("ageMax")
     records = []
     for name, info in by_name.items():
         group = info.get("group") or ""
@@ -928,6 +936,71 @@ def refresh_result_places() -> None:
     print(f"stamped place on {updated} rows, filled group {filled_group}, filled event {filled_event}")
 
 
+def fill_worded_events() -> None:
+    """Fill stroke and age on result rows whose PDF names the event in words.
+
+    Does not invent a letter group, and does not change a place already stored.
+    """
+    import pdfplumber
+
+    if not OUT_PATH.exists():
+        print("missing lcsd.json")
+        return
+    data = json.loads(OUT_PATH.read_text(encoding="utf-8"))
+    urls: list[str] = []
+    seen: set[str] = set()
+    for recs in (data.get("players") or {}).values():
+        for rec in recs or []:
+            if rec.get("kind") != "result" or not rec.get("place"):
+                continue
+            if str(rec.get("group") or "").strip() or rec.get("stroke") or rec.get("ageMin") is not None:
+                continue
+            url = rec.get("url") or ""
+            if url and url not in seen:
+                seen.add(url)
+                urls.append(url)
+    print(f"worded result pdfs: {len(urls)}")
+    url_places: dict[str, dict[str, dict]] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        for i, url in enumerate(urls, 1):
+            print(f"[{i}/{len(urls)}] {url}")
+            body = get_pdf(url, referer=PORTAL_URL)
+            if not body:
+                print("  skip (no pdf)")
+                continue
+            path = tmp_dir / f"{i}.pdf"
+            path.write_bytes(body)
+            try:
+                with pdfplumber.open(path) as pdf:
+                    url_places[url] = extract_result_places(pdf)
+            except Exception as exc:  # noqa: BLE001
+                print(f"  parse error: {exc}")
+                continue
+            print(f"  read {len(url_places[url])}")
+
+    filled = 0
+    for key, recs in (data.get("players") or {}).items():
+        for rec in recs or []:
+            if str(rec.get("group") or "").strip() or rec.get("stroke") or rec.get("ageMin") is not None:
+                continue
+            places = url_places.get(rec.get("url") or "") or {}
+            by_norm = {normalize_name(name): info for name, info in places.items()}
+            info = by_norm.get(normalize_name(rec.get("name") or "")) or by_norm.get(key)
+            if not info or not info.get("stroke"):
+                continue
+            rec["stroke"] = info["stroke"]
+            rec["doubles"] = bool(info.get("doubles"))
+            if info.get("ageMin") is not None:
+                rec["ageMin"] = info["ageMin"]
+                rec["ageMax"] = info.get("ageMax")
+            filled += 1
+
+    data["updated"] = datetime.now(HKT).strftime("%Y-%m-%d %H:%M")
+    OUT_PATH.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"filled event on {filled} rows")
+
+
 def stored_row(rec: dict) -> dict:
     row = {
         "name": rec["name"],
@@ -1018,6 +1091,8 @@ def ocr_empty_documents() -> None:
 if __name__ == "__main__":
     if "--places" in sys.argv:
         refresh_result_places()
+    elif "--fill-events" in sys.argv:
+        fill_worded_events()
     elif "--ocr-empty" in sys.argv:
         ocr_empty_documents()
     else:
