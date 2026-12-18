@@ -663,8 +663,15 @@ function ipSummaryHtml(rows) {
   for (const row of rows) {
     const ip = String(row.ip || "").trim();
     if (!ip) continue;
-    const cur = byIp.get(ip) || { n: 0, row, klass: ipClass(row) };
+    // Rows are newest first, so the first row kept for an IP is its latest visit.
+    const cur = byIp.get(ip) || { n: 0, row, klass: ipClass(row), names: [], devices: [], refs: [] };
     cur.n += 1;
+    for (const name of row.names || []) {
+      if (name && !cur.names.includes(name)) cur.names.push(name);
+    }
+    const device = [row.device, row.browser].filter(Boolean).join(" · ");
+    if (device && !cur.devices.includes(device)) cur.devices.push(device);
+    if (row.ref && !cur.refs.includes(row.ref)) cur.refs.push(row.ref);
     byIp.set(ip, cur);
   }
   if (!byIp.size) return `<p class="empty">未有 IP 紀錄。舊日誌可能未存 IP。</p>`;
@@ -685,12 +692,21 @@ function ipSummaryHtml(rows) {
   };
   const labels = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "zh-HK"));
   return labels.map((label) => {
-    const list = groups.get(label).sort((a, b) => b.n - a.n || a.ip.localeCompare(b.ip));
+    const list = groups.get(label).sort((a, b) => (b.row.at || 0) - (a.row.at || 0) || b.n - a.n);
     const chips = list.map((item) => {
       const place = placeLabel(item.row);
-      const shown = [item.row.device, item.row.browser, item.ip].filter(Boolean).join(" · ");
-      const title = [shown, place, item.klass.version, item.row.org || ""].filter(Boolean).join(" ");
-      return `<button class="chip ip-chip" type="button" data-filter="${escapeHtml(item.ip)}" title="${escapeHtml(title)}">${escapeHtml(shown)}<span>${item.n}${item.klass.version ? " · " + item.klass.version : ""}</span></button>`;
+      const net = [item.row.asn ? "AS" + item.row.asn : "", item.row.org].filter(Boolean).join(" ");
+      const shownNames = item.names.slice(0, 8).map((name) => escapeHtml(name)).join("、");
+      const extra = item.names.length > 8 ? ` · 共${item.names.length}人` : "";
+      const lines = [
+        [place, item.devices.join("、")].filter(Boolean).join(" · "),
+        [item.ip, item.klass.version, net].filter(Boolean).join(" · "),
+        [`${item.n} 次`, item.row.at ? "最近 " + formatLogWhen(item.row) : "", item.row.lang || ""].filter(Boolean).join(" · "),
+        item.refs.length ? "來源 " + item.refs.join("、") : "",
+      ].filter(Boolean);
+      const body = lines.map((line, idx) => `<span class="${idx ? "ip-sub" : "ip-main"}">${escapeHtml(line)}</span>`).join("")
+        + (shownNames ? `<span class="ip-sub">查過 ${shownNames}${escapeHtml(extra)}</span>` : "");
+      return `<button class="chip ip-chip" type="button" data-filter="${escapeHtml(item.ip)}">${body}</button>`;
     }).join("");
     return `<h3 class="ip-group"><button type="button" class="ip-group-btn" data-filter="${escapeHtml(label)}">${escapeHtml(label)} <span>${list.length}</span></button></h3><div class="chips">${chips}</div>`;
   }).join("");
@@ -921,6 +937,12 @@ function adminPage(rows, shortCount, snaps) {
     .ip-group { margin: 1rem 0 0; }
     .ip-group:first-child { margin-top: .35rem; }
     .ip-group-btn { padding: .2rem .55rem; font-weight: 700; color: var(--heading); }
+    .ip-chip {
+      display: flex; flex-direction: column; align-items: flex-start; gap: .12rem;
+      max-width: 100%; border-radius: 12px; text-align: left; white-space: normal;
+    }
+    .ip-chip .ip-main { color: var(--heading); font-weight: 700; font-size: .9rem; }
+    .ip-chip .ip-sub { color: var(--muted); font-size: .78rem; line-height: 1.35; overflow-wrap: anywhere; }
     .table-wrap { overflow-x: auto; margin-top: .7rem; }
     .snap-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
     .snap-table th, .snap-table td { padding: .45rem .5rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -960,7 +982,7 @@ function adminPage(rows, shortCount, snaps) {
     </section>
     <section class="panel">
       <h2>IP 分類</h2>
-      <p class="hint">跟 Cloudflare 嘅國家／ASN／電訊商推斷，唔係官方身份。撳分類或 IP 可多選，再撳一次取消。</p>
+      <p class="hint">跟 Cloudflare 嘅國家／ASN／電訊商推斷，唔係官方身份。每個 IP 會列出地點、裝置、網絡、最近時間同查過嘅名。撳分類或 IP 可多選，再撳一次取消。</p>
       ${ipSummaryHtml(rows)}
     </section>
     <section class="panel" id="log-panel">
