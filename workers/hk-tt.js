@@ -696,6 +696,98 @@ function ipSummaryHtml(rows) {
   }).join("");
 }
 
+function queryHay(row) {
+  const klass = ipClass(row);
+  return [
+    (row.names || []).join(" "),
+    formatVisitor(row),
+    row.ip,
+    row.device,
+    row.country,
+    row.city,
+    row.region,
+    row.district,
+    row.org,
+    row.asn ? "AS" + row.asn : "",
+    klass.label,
+    `${klass.region} · ${klass.kind}`,
+  ].filter(Boolean).join(" ");
+}
+
+function queryNamesHtml(names) {
+  const list = (names || []).map((name) => escapeHtml(name)).join("、");
+  if ((names || []).length <= 1) return `<p class="names one">${list}</p>`;
+  return `<p class="names"><span class="count">${names.length} 人</span>${list}</p>`;
+}
+
+function visitorTitle(group) {
+  const row = group.latest;
+  const klass = ipClass(row);
+  const devices = [...new Set(group.rows.map((item) => item.device).filter(Boolean))];
+  return [
+    placeLabel(row) || klass.region,
+    klass.kind,
+    devices.join("、"),
+    group.ip || "未有 IP",
+  ].filter(Boolean).join(" · ");
+}
+
+function groupedLogHtml(rows) {
+  const groups = [];
+  const byIp = new Map();
+  // Rows are newest first, so the first time an IP appears is its latest search.
+  for (const row of rows) {
+    const ip = String(row.ip || "").trim();
+    let group = byIp.get(ip);
+    if (!group) {
+      group = { ip, latest: row, rows: [] };
+      byIp.set(ip, group);
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  return groups.map((group) => {
+    const klass = ipClass(group.latest);
+    const title = visitorTitle(group);
+    const head = group.ip
+      ? `<button type="button" class="ip-visit-btn" data-filter="${escapeHtml(group.ip)}">${escapeHtml(title)}<span>${group.rows.length} 次</span></button>`
+      : `<span class="ip-visit-btn">${escapeHtml(title)}<span>${group.rows.length} 次</span></span>`;
+    const cards = group.rows.map((row) => {
+      const hay = escapeHtml(queryHay(row));
+      return `<article class="card" data-q="${hay}" data-ip="${escapeHtml(row.ip || "")}" data-group="${escapeHtml(`${klass.region} · ${klass.kind}`)}">
+        <label class="pick"><input type="checkbox" value="${escapeHtml(row.key || "")}" /></label>
+        <div class="body">
+          <time>${escapeHtml(formatLogWhen(row))}</time>
+          ${queryNamesHtml(row.names)}
+        </div>
+        <div class="actions">
+          <a class="btn" href="${escapeHtml(resultHref(row.names))}" target="_blank" rel="noreferrer">結果(${row.names.length}人)</a>
+          <button class="link danger" type="button" data-del="${escapeHtml(row.key || "")}">剷除呢次</button>
+        </div>
+      </article>`;
+    }).join("");
+    return `<section class="ip-visit"><h3>${head}</h3>${cards}</section>`;
+  }).join("");
+}
+
+function timeLogHtml(rows) {
+  return rows.map((row) => {
+    const klass = ipClass(row);
+    const who = [placeLabel(row), row.device, row.ip].filter(Boolean).join(" · ");
+    const hay = escapeHtml(queryHay(row));
+    return `<article class="card time-card" data-q="${hay}" data-ip="${escapeHtml(row.ip || "")}" data-group="${escapeHtml(`${klass.region} · ${klass.kind}`)}">
+      <div class="body">
+        <time>${escapeHtml(formatLogWhen(row))}</time>
+        ${who ? `<p class="who">${escapeHtml(who)}</p>` : ""}
+        ${queryNamesHtml(row.names)}
+      </div>
+      <div class="actions">
+        <a class="btn" href="${escapeHtml(resultHref(row.names))}" target="_blank" rel="noreferrer">結果(${row.names.length}人)</a>
+      </div>
+    </article>`;
+  }).join("");
+}
+
 function adminPage(rows, shortCount, snaps) {
   const counts = new Map();
   for (const row of rows) {
@@ -707,42 +799,9 @@ function adminPage(rows, shortCount, snaps) {
     : `<p class="empty">未有紀錄</p>`;
   const uniqueIpCount = new Set(rows.map((row) => String(row.ip || "").trim()).filter(Boolean)).size;
   const listHtml = rows.length
-    ? rows.map((row) => {
-      const shown = row.names.slice(0, 8).map((n) => escapeHtml(n)).join("、");
-      const extra = row.names.length > 8 ? ` <span class="more">等${row.names.length}人</span>` : "";
-      const visitor = formatVisitor(row);
-      const klass = ipClass(row);
-      const hay = escapeHtml([
-        row.names.join(" "),
-        visitor,
-        row.ip,
-        row.device,
-        row.country,
-        row.city,
-        row.region,
-        row.district,
-        row.org,
-        row.asn ? "AS" + row.asn : "",
-        klass.label,
-        `${klass.region} · ${klass.kind}`,
-      ].filter(Boolean).join(" "));
-      const tag = klass.label
-        ? `<span class="tag${klass.region === "海外" ? " over" : ""}">${escapeHtml(klass.label)}</span>`
-        : "";
-      return `<article class="card" data-q="${hay}" data-ip="${escapeHtml(row.ip || "")}" data-group="${escapeHtml(`${klass.region} · ${klass.kind}`)}">
-        <label class="pick"><input type="checkbox" value="${escapeHtml(row.key || "")}" /></label>
-        <div class="body">
-          <time>${escapeHtml(formatLogWhen(row))}</time>
-          ${tag}
-          ${visitor ? `<p class="who">${escapeHtml(visitor)}</p>` : ""}
-          <p>${shown}${extra}</p>
-        </div>
-        <div class="actions">
-          <a class="btn" href="${escapeHtml(resultHref(row.names))}" target="_blank" rel="noreferrer">結果(${row.names.length}人)</a>
-          <button class="link danger" type="button" data-del="${escapeHtml(row.key || "")}">剷除呢次</button>
-        </div>
-      </article>`;
-    }).join("")
+    ? `<div id="view-ip">${groupedLogHtml(rows)}</div>
+      <h3 class="time-head">按時間</h3>
+      <div id="view-time">${timeLogHtml(rows)}</div>`
     : `<p class="empty" id="empty-logs">未有查詢紀錄。只有經 hktt.henrylok.me 嘅查詢會記入。KV 入面嘅短英數係分享短碼，唔係呢份日誌。</p>`;
   return `<!DOCTYPE html>
 <html lang="zh-HK">
@@ -799,7 +858,20 @@ function adminPage(rows, shortCount, snaps) {
     .pick input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
     .card { display: flex; gap: 1rem; align-items: flex-start; justify-content: space-between; border-top: 1px solid var(--line); padding: .9rem 0; }
     .card[hidden] { display: none !important; }
-    .card:first-of-type { border-top: 0; }
+    .ip-visit .card:first-of-type, .time-card:first-of-type { border-top: 0; }
+    .ip-visit { margin-top: .85rem; }
+    .ip-visit[hidden], .time-card[hidden] { display: none !important; }
+    .ip-visit h3, .time-head { margin: .9rem 0 .15rem; font-size: .92rem; }
+    .ip-visit-btn {
+      display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap;
+      padding: .2rem 0; border: 0; background: none; color: var(--heading);
+      font: inherit; font-weight: 700; cursor: pointer; text-align: left;
+    }
+    button.ip-visit-btn:hover { color: var(--accent); }
+    .ip-visit-btn span { color: var(--muted); font-weight: 600; font-size: .8rem; }
+    .names { overflow-wrap: anywhere; }
+    .names.one { font-size: 1.05rem; font-weight: 700; color: var(--heading); }
+    .names .count { display: inline-block; margin-right: .4rem; color: var(--muted); font-weight: 700; }
     .card .body { flex: 1; min-width: 0; }
     .card p { margin: .3rem 0 0; }
     .who { color: var(--muted); font-size: .8rem; line-height: 1.4; }
@@ -842,9 +914,10 @@ function adminPage(rows, shortCount, snaps) {
     }
     .chip span, .ip-group-btn span { color: var(--muted); font-size: .8rem; }
     button.chip:hover, .ip-group-btn:hover { border-color: var(--accent); }
-    button.chip.on, .ip-group-btn.on {
+    button.chip.on, .ip-group-btn.on, .ip-visit-btn.on {
       background: var(--wash); border-color: var(--accent); color: var(--heading);
     }
+    .ip-visit-btn.on { padding: .15rem .45rem; border-radius: 999px; }
     .ip-group { margin: 1rem 0 0; }
     .ip-group:first-child { margin-top: .35rem; }
     .ip-group-btn { padding: .2rem .55rem; font-weight: 700; color: var(--heading); }
@@ -894,6 +967,7 @@ function adminPage(rows, shortCount, snaps) {
       <div class="head-row">
         <h2>最近查詢</h2>
       </div>
+      <p class="hint">先按同一個 IP 分組，組內由新到舊。IP 只代表一次連線。下面「按時間」係原本嘅先後次序。</p>
       <div class="tools">
         <label class="pick"><input type="checkbox" id="pick-all" /> 全選可見</label>
         <input type="search" id="filter" placeholder="篩選姓名／IP／裝置／分類" autocomplete="off" />
@@ -1013,6 +1087,17 @@ function adminPage(rows, shortCount, snaps) {
         }
         if (hit) shown += 1;
       });
+      document.querySelectorAll(".ip-visit").forEach((group) => {
+        const any = group.querySelector(".card:not([hidden])");
+        if (any) group.removeAttribute("hidden");
+        else group.setAttribute("hidden", "");
+      });
+      const timeView = document.getElementById("view-time");
+      const timeHead = document.querySelector(".time-head");
+      const timeAny = Boolean(timeView?.querySelector(".card:not([hidden])"));
+      const hideTime = Boolean((q || tokens.length) && !timeAny);
+      if (timeView) timeView.hidden = hideTime;
+      if (timeHead) timeHead.hidden = hideTime;
       document.querySelectorAll("[data-filter]").forEach((el) => {
         el.classList.toggle("on", selected.has(el.getAttribute("data-filter") || ""));
       });
