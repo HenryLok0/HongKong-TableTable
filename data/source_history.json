@@ -1,19 +1,6 @@
 {
   "snapshots": [
     {
-      "at": "2026-09-23 03:57",
-      "hktta": 5464,
-      "lcsd": 11822,
-      "badges": 1326,
-      "unique": 14964,
-      "prev": {
-        "hktta": 5464,
-        "lcsd": 11822,
-        "badges": 1326,
-        "unique": 14964
-      }
-    },
-    {
       "at": "2026-09-24 03:56",
       "hktta": 5464,
       "lcsd": 11972,
@@ -1511,6 +1498,24 @@
       "youth": 737,
       "hkgames": 1981,
       "updated": "2026-12-31 06:25",
+      "prev": {
+        "hktta": 5331,
+        "lcsd": 13480,
+        "badges": 1326,
+        "unique": 16075
+      }
+    },
+    {
+      "at": "2027-01-01 06:11",
+      "hktta": 4806,
+      "lcsd": 13480,
+      "badges": 0,
+      "unique": 15089,
+      "hkssf": 192,
+      "open": 464,
+      "youth": 737,
+      "hkgames": 1981,
+      "updated": "2027-01-01 06:12",
       "prev": {
         "hktta": 5331,
         "lcsd": 13480,
