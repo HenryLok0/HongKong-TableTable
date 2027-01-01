@@ -283,6 +283,26 @@
           "ageMin": 0,
           "ageMax": 9,
           "doubles": false
+        },
+        "FA": {
+          "ageMin": 65,
+          "ageMax": null,
+          "doubles": false
+        },
+        "FXA": {
+          "ageMin": 55,
+          "ageMax": null,
+          "doubles": false
+        },
+        "FK": {
+          "ageMin": 0,
+          "ageMax": 9,
+          "doubles": true
+        },
+        "FXE": {
+          "ageMin": 0,
+          "ageMax": 9,
+          "doubles": false
         }
       }
     },
@@ -8687,5 +8707,5 @@
       }
     }
   },
-  "updated": "2027-01-01 06:08"
+  "updated": "2027-01-02 06:28"
 }
